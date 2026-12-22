@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -25,8 +25,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-
-      - uses: android-actions/setup-android@v3
 
       - name: Preparar carpeta web para Capacitor
         run: |
@@ -47,6 +45,7 @@ jobs:
 
       - name: Compilar APK debug
         run: |
+          set -e
           cd android
           ./gradlew assembleDebug
 
