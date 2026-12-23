@@ -97,13 +97,19 @@ function hasSupabaseConfig() {
 }
 
 function supabaseHeaders() {
-  return {
-    'apikey': SUPABASE_ANON_KEY.trim(),
-    'Authorization': `Bearer ${SUPABASE_ANON_KEY.trim()}`,
+  const key = SUPABASE_ANON_KEY.trim();
+  const headers = {
+    'apikey': key,
     'Content-Type': 'application/json',
     'Prefer': 'resolution=merge-duplicates,return=minimal'
   };
+  // Solo enviar Bearer si la clave es un JWT (eyJ...)
+  if (key.startsWith('eyJ')) {
+    headers['Authorization'] = `Bearer ${key}`;
+  }
+  return headers;
 }
+
 
 function setSyncBadge(text) {
   const el = document.getElementById('syncBadge');
