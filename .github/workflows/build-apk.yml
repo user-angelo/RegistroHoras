@@ -14,8 +14,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Verificar index.html
-        run: test -f index.html
+      - name: Verificar archivos base
+        run: test -f index.html && test -f style.css && test -f app.js
 
       - uses: actions/setup-node@v4
         with:
@@ -30,7 +30,7 @@ jobs:
         run: |
           set -e
           mkdir -p www
-          cp index.html www/index.html
+          cp index.html style.css app.js www/
           npm init -y >/dev/null
           npm install @capacitor/core @capacitor/cli @capacitor/android
           npx cap init "Prueba 1" "com.prueba1.asistencia" --web-dir www
