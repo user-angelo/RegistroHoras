@@ -26,11 +26,37 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Cache de Gradle y dependencias
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Preparar carpeta web para Capacitor
         run: |
           set -e
           mkdir -p www
           cp index.html style.css app.js www/
+
+          if [ -n "${{ secrets.SUPABASE_ANON_KEY }}" ]; then
+            node -e '
+              const fs = require("fs");
+              const p = "www/app.js";
+              let code = fs.readFileSync(p, "utf8");
+              code = code.replace(/PEGA_AQUI_TU_CLAVE_ANON_PUBLICA/g, process.env.SUPABASE_ANON_KEY);
+              fs.writeFileSync(p, code, "utf8");
+            '
+          fi
+        env:
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+
+      - name: Inicializar proyecto Capacitor Android
+        run: |
+          set -e
           npm init -y >/dev/null
           npm install @capacitor/core @capacitor/cli @capacitor/android
           npx cap init "Prueba 1" "com.prueba1.asistencia" --web-dir www
@@ -43,11 +69,23 @@ jobs:
             sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <application|' "$MANIFEST"
           fi
 
-      - name: Compilar APK debug
+      - name: Compilar APK debug (con reintentos ante 429 de Maven)
         run: |
           set -e
           cd android
-          ./gradlew assembleDebug
+          chmod +x gradlew
+
+          attempt=1
+          max_attempts=4
+          until ./gradlew assembleDebug --no-daemon --stacktrace; do
+            if [ "$attempt" -ge "$max_attempts" ]; then
+              exit 1
+            fi
+            wait_sec=$((attempt * 25))
+            echo "Fallo en Gradle (intento $attempt/$max_attempts). Esperando ${wait_sec}s por posible 429..."
+            sleep "$wait_sec"
+            attempt=$((attempt + 1))
+          done
 
       - name: Subir APK como artefacto
         uses: actions/upload-artifact@v4
