@@ -170,10 +170,10 @@ async function syncNow() {
     setSyncBadge('Sincronizado (Supabase) • Jornada 6h');
     renderAll();
     showToast('Sincronizado con Supabase.', 'success');
-  } catch (err) {
+    } catch (err) {
     console.warn('Error al sincronizar con Supabase:', err);
     setSyncBadge('Sin conexión • Jornada 6h');
-    showToast('No se pudo conectar con Supabase.', 'warning');
+    showToast('Supabase: ' + (err?.message || err), 'warning');
   }
 }
 
