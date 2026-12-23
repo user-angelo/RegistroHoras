@@ -4,7 +4,7 @@ const KEY_RECORDS   = 'p1_records_v2';
 const KEY_LOGS      = 'p1_logs_v2';
 
 const SUPABASE_URL = 'https://vgyhkvtzytfluulartkq.supabase.co';
-const SUPABASE_ANON_KEY = 'PEGA_AQUI_TU_CLAVE_ANON_PUBLICA'; // <-- LÍNEA 7: pega aquí tu clave pública anon
+const SUPABASE_ANON_KEY = 'sb_publishable_ttJE3tgF67fuBlmBIwzA7Q_ROF8AD0o'; // <-- LÍNEA 7: pega aquí tu clave pública anon
 const SUPABASE_TABLE = 'prueba1_state';
 const SYNC_ROOM_KEY = 'RegistroHoras-Prueba1';
 
