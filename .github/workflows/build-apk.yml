@@ -58,6 +58,8 @@ jobs:
         run: |
           set -e
           npm init -y >/dev/null
+          npm install @capacitor/filesystem @capacitor/share
+
           npm install @capacitor/core @capacitor/cli @capacitor/android
           npx cap init "Prueba 1" "com.prueba1.asistencia" --web-dir www
           npx cap add android
