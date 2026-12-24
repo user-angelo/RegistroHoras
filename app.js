@@ -826,3 +826,43 @@ async function adminSaveSchedule({ shiftName, entryTime, exitTime, toleranceMinu
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return await res.json();
 }
+
+
+function isNativeMobileApp() {
+  return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+}
+
+/**
+ * pdfDoc: instancia de jsPDF (o si usas html2pdf, obtén el blob/datauristring).
+ * fileName: ej. 'reporte-asistencia.pdf'
+ */
+async function exportPdfSmart(pdfDoc, fileName = 'reporte-asistencia.pdf') {
+  // En la WEB: mantiene exactamente el comportamiento actual
+  if (!isNativeMobileApp()) {
+    pdfDoc.save(fileName);
+    return;
+  }
+
+  // En el APK móvil: guarda en caché y abre el menú nativo para guardar/compartir/imprimir
+  try {
+    const { Filesystem, Directory } = window.Capacitor.Plugins;
+    const { Share } = window.Capacitor.Plugins;
+
+    const base64Data = pdfDoc.output('datauristring').split(',')[1];
+    const savedFile = await Filesystem.writeFile({
+      path: fileName,
+      data: base64Data,
+      directory: Directory.Cache
+    });
+
+    await Share.share({
+      title: 'Reporte PDF - Prueba 1',
+      text: 'Aquí tienes el reporte de asistencia.',
+      url: savedFile.uri,
+      dialogTitle: 'Guardar, compartir o imprimir PDF'
+    });
+  } catch (err) {
+    console.error('Error exportando PDF en APK:', err);
+    showToast('No se pudo abrir el PDF en el móvil: ' + (err?.message || err), 'warning');
+  }
+}
