@@ -17,8 +17,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: package-lock.json
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -34,10 +32,10 @@ jobs:
           set -e
           if [ ! -f package.json ]; then
             npm init -y
-            npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+            npm install --no-audit --no-fund @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           fi
 
-          CAP_MAJOR=$(node -p "try { require('./package.json').dependencies?.['@capacitor/core']?.replace(/[^0-9]/g,'')[0] || '6'; } catch { '6'; }")
+          CAP_MAJOR=$(node -p "try { const v = require('./package.json').dependencies?.['@capacitor/core'] || ''; const m = v.match(/\d+/); m ? m[0] : '6'; } catch { '6'; }")
           echo "Detectado Capacitor major: ${CAP_MAJOR}"
           npm install --no-audit --no-fund "@capacitor/filesystem@${CAP_MAJOR}" "@capacitor/share@${CAP_MAJOR}"
 
@@ -51,8 +49,6 @@ jobs:
           set -e
           rm -rf www
           mkdir -p www
-          cp -r index.html app.js styles.css manifest.json sw.js icons assets www/ 2>/dev/null || true
-          # Copiar cualquier otro archivo estático de la raíz excepto carpetas de repo/build
           for item in *; do
             case "$item" in
               android|node_modules|.git|.github|www|package.json|package-lock.json|capacitor.config.*) ;;
