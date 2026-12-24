@@ -789,3 +789,40 @@ window.addEventListener('load', () => {
   }
   syncNow();
 });
+
+
+let adminSession = { logged: false, username: '', password: '' };
+
+async function adminLogin(username, password) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/verify_admin_login`, {
+    method: 'POST',
+    headers: supabaseHeaders(),
+    body: JSON.stringify({ p_username: username.trim(), p_password: password })
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const ok = await res.json();
+  if (ok === true) {
+    adminSession = { logged: true, username: username.trim(), password };
+    return true;
+  }
+  return false;
+}
+
+async function adminSaveSchedule({ shiftName, entryTime, exitTime, toleranceMinutes }) {
+  if (!adminSession.logged) throw new Error('Sesión de administrador requerida');
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/save_admin_schedule`, {
+    method: 'POST',
+    headers: supabaseHeaders(),
+    body: JSON.stringify({
+      p_username: adminSession.username,
+      p_password: adminSession.password,
+      p_room_key: SYNC_ROOM_KEY,
+      p_shift_name: shiftName,
+      p_entry_time: entryTime,
+      p_exit_time: exitTime,
+      p_tolerance_minutes: Number(toleranceMinutes) || 0
+    })
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.json();
+}
