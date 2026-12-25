@@ -8,7 +8,213 @@ const SUPABASE_ANON_KEY = 'sb_publishable_ttJE3tgF67fuBlmBIwzA7Q_ROF8AD0o'; // <
 const SUPABASE_TABLE = 'prueba1_state';
 const SYNC_ROOM_KEY = 'RegistroHoras-Prueba1';
 
+
+const KEY_SCHEDULE = 'p1_schedule_v1';
+
+let activeSchedule = {
+  shiftName: 'Turno Base 6h',
+  entryTime: '07:00',
+  exitTime: '13:00',
+  toleranceMinutes: 0,
+  clampEarlyEntry: true
+};
+
+function timeToMinutes(hhmm) {
+  if (!hhmm || !hhmm.includes(':')) return null;
+  const [h, m] = hhmm.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+function minutesToTime(totalMin) {
+  const norm = ((totalMin % 1440) + 1440) % 1440;
+  return `${pad2(Math.floor(norm / 60))}:${pad2(norm % 60)}`;
+}
+
+function loadScheduleLocal() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY_SCHEDULE) || 'null');
+    if (raw && raw.entryTime) {
+      activeSchedule = { ...activeSchedule, ...raw };
+    }
+  } catch (_) {}
+}
+
+function saveScheduleLocal() {
+  localStorage.setItem(KEY_SCHEDULE, JSON.stringify(activeSchedule));
+}
+
+// Calcula hora efectiva de entrada (ej. 06:58 -> 07:00 si clampEarlyEntry está activo)
+function getEffectiveEntryTime(rawInTime) {
+  if (!rawInTime) return '';
+  if (!activeSchedule.clampEarlyEntry || !activeSchedule.entryTime) return rawInTime;
+
+  const inMin = timeToMinutes(rawInTime);
+  const officialMin = timeToMinutes(activeSchedule.entryTime);
+  if (inMin === null || officialMin === null) return rawInTime;
+
+  return inMin < officialMin ? minutesToTime(officialMin) : rawInTime;
+}
+
+// Cálculo de horas usando hora efectiva de entrada y jornada base de 6h
+function calcHoursWithSchedule(inT, outT) {
+  if (!inT || !outT) return { effectiveIn: inT || '', hours: 0, extraHours: 0, lateMinutes: 0 };
+
+  const effectiveIn = getEffectiveEntryTime(inT);
+  const inMin = timeToMinutes(effectiveIn);
+  const outMin = timeToMinutes(outT);
+  const officialMin = timeToMinutes(activeSchedule.entryTime);
+  const rawInMin = timeToMinutes(inT);
+
+  const diffHours = (inMin !== null && outMin !== null && outMin > inMin)
+    ? (outMin - inMin) / 60
+    : 0;
+
+  const extraHours = diffHours > JORNADA_BASE_HORAS ? diffHours - JORNADA_BASE_HORAS : 0;
+  const lateMinutes = (rawInMin !== null && officialMin !== null)
+    ? Math.max(0, rawInMin - officialMin - (Number(activeSchedule.toleranceMinutes) || 0))
+    : 0;
+
+  return { effectiveIn, hours: diffHours, extraHours, lateMinutes };
+}
+
+function renderAdminRecordOptions() {
+  const sel = document.getElementById('adminRecordSelect');
+  if (!sel) return;
+  sel.innerHTML = '';
+
+  records.slice().reverse().forEach((r) => {
+    const opt = document.createElement('option');
+    opt.value = r.id;
+    opt.textContent = `${r.date || ''} | ${r.empCode || ''} | Ent: ${r.inTime || '--:--'} | Sal: ${r.outTime || '--:--'}`;
+    sel.appendChild(opt);
+  });
+
+  const current = records.find((r) => String(r.id) === String(sel.value)) || records[records.length - 1];
+  if (current) {
+    sel.value = current.id;
+    document.getElementById('adminEditInTime').value = current.inTime || '';
+    document.getElementById('adminEditOutTime').value = current.outTime || '';
+  }
+}
+
+function bindAdminEvents() {
+  const loginBtn = document.getElementById('adminLoginBtn');
+  const logoutBtn = document.getElementById('adminLogoutBtn');
+  const saveSchedBtn = document.getElementById('adminSaveScheduleBtn');
+  const applyEditBtn = document.getElementById('adminApplyRecordEditBtn');
+  const recSelect = document.getElementById('adminRecordSelect');
+
+  loginBtn?.addEventListener('click', async () => {
+    const u = document.getElementById('adminUserInput')?.value || '';
+    const p = document.getElementById('adminPassInput')?.value || '';
+    const msg = document.getElementById('adminLoginMsg');
+
+    try {
+      const ok = await adminLogin(u, p);
+      if (!ok) {
+        if (msg) msg.textContent = 'Credenciales inválidas.';
+        return;
+      }
+      document.getElementById('adminLoginBox').style.display = 'none';
+      document.getElementById('adminPanelBox').style.display = 'block';
+      document.getElementById('adminShiftName').value = activeSchedule.shiftName;
+      document.getElementById('adminEntryTime').value = activeSchedule.entryTime;
+      document.getElementById('adminExitTime').value = activeSchedule.exitTime;
+      document.getElementById('adminToleranceMin').value = activeSchedule.toleranceMinutes;
+      document.getElementById('adminClampEarly').checked = !!activeSchedule.clampEarlyEntry;
+      renderAdminRecordOptions();
+      if (msg) msg.textContent = '';
+      showToast('Sesión de administrador iniciada', 'success');
+    } catch (err) {
+      if (msg) msg.textContent = 'Error de conexión: ' + err.message;
+    }
+  });
+
+  logoutBtn?.addEventListener('click', () => {
+    adminSession = { logged: false, username: '', password: '' };
+    document.getElementById('adminPanelBox').style.display = 'none';
+    document.getElementById('adminLoginBox').style.display = 'block';
+    document.getElementById('adminPassInput').value = '';
+  });
+
+  saveSchedBtn?.addEventListener('click', async () => {
+    if (!adminSession.logged) return;
+    const nextSchedule = {
+      shiftName: document.getElementById('adminShiftName').value.trim() || 'Turno Base 6h',
+      entryTime: document.getElementById('adminEntryTime').value || '07:00',
+      exitTime: document.getElementById('adminExitTime').value || '13:00',
+      toleranceMinutes: Number(document.getElementById('adminToleranceMin').value) || 0,
+      clampEarlyEntry: !!document.getElementById('adminClampEarly').checked
+    };
+
+    await adminSaveSchedule({
+      shiftName: nextSchedule.shiftName,
+      entryTime: nextSchedule.entryTime,
+      exitTime: nextSchedule.exitTime,
+      toleranceMinutes: nextSchedule.toleranceMinutes
+    });
+
+    activeSchedule = nextSchedule;
+    saveScheduleLocal();
+    if (typeof syncState === 'function') syncState();
+    if (typeof renderAll === 'function') renderAll();
+    showToast('Horario guardado y aplicado', 'success');
+  });
+
+  recSelect?.addEventListener('change', () => {
+    const rec = records.find((r) => String(r.id) === String(recSelect.value));
+    if (rec) {
+      document.getElementById('adminEditInTime').value = rec.inTime || '';
+      document.getElementById('adminEditOutTime').value = rec.outTime || '';
+    }
+  });
+
+  applyEditBtn?.addEventListener('click', () => {
+    if (!adminSession.logged) return;
+    const id = document.getElementById('adminRecordSelect').value;
+    const newIn = document.getElementById('adminEditInTime').value;
+    const newOut = document.getElementById('adminEditOutTime').value;
+    const reason = document.getElementById('adminEditReason').value.trim();
+
+    if (!reason) {
+      showToast('Escribe el motivo del ajuste', 'warning');
+      return;
+    }
+
+    const idx = records.findIndex((r) => String(r.id) === String(id));
+    if (idx === -1) return;
+
+    const prevIn = records[idx].inTime;
+    const prevOut = records[idx].outTime;
+    records[idx].inTime = newIn;
+    records[idx].outTime = newOut;
+    records[idx].effectiveInTime = getEffectiveEntryTime(newIn);
+    records[idx].editedByAdmin = adminSession.username;
+
+    auditLogs.unshift({
+      ts: new Date().toISOString(),
+      action: 'ADMIN_EDIT_RECORD',
+      detail: `${records[idx].empCode || id}: ${prevIn}->${newIn}, ${prevOut}->${newOut} (${reason})`
+    });
+
+    localStorage.setItem(KEY_RECORDS, JSON.stringify(records));
+    localStorage.setItem(KEY_LOGS, JSON.stringify(auditLogs));
+    if (typeof syncState === 'function') syncState();
+    if (typeof renderAll === 'function') renderAll();
+    renderAdminRecordOptions();
+    document.getElementById('adminEditReason').value = '';
+    showToast('Marcación actualizada', 'success');
+  });
+}
+
+loadScheduleLocal();
+document.addEventListener('DOMContentLoaded', bindAdminEvents);
+ 
+
 const JORNADA_BASE_HORAS = 6;
+
+
 
 let employees = [];
 let records = [];
