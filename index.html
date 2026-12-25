@@ -35,6 +35,55 @@
   <div id="toastBox"></div>
 
   <main class="container">
+
+    <section id="adminSection" class="panel" style="display: none;">
+  <div id="adminLoginBox">
+    <h3>Acceso Administrador</h3>
+    <input id="adminUserInput" type="text" placeholder="Usuario admin" autocomplete="username" />
+    <input id="adminPassInput" type="password" placeholder="Contraseña" autocomplete="current-password" />
+    <button id="adminLoginBtn" type="button">Iniciar sesión</button>
+    <p id="adminLoginMsg"></p>
+  </div>
+
+  <div id="adminPanelBox" style="display: none;">
+    <div class="admin-header">
+      <h3>Panel de Administrador</h3>
+      <button id="adminLogoutBtn" type="button">Cerrar sesión</button>
+    </div>
+
+    <h4>Horario y restricción de ingreso</h4>
+    <label>
+      Nombre del turno
+      <input id="adminShiftName" type="text" value="Turno Base 6h" />
+    </label>
+    <label>
+      Hora de entrada oficial
+      <input id="adminEntryTime" type="time" value="07:00" />
+    </label>
+    <label>
+      Hora de salida oficial
+      <input id="adminExitTime" type="time" value="13:00" />
+    </label>
+    <label>
+      Tolerancia tardanza (min)
+      <input id="adminToleranceMin" type="number" min="0" value="0" />
+    </label>
+    <label>
+      <input id="adminClampEarly" type="checkbox" checked />
+      No contar ingresos anticipados (si llega 06:58, inicia cálculo a las 07:00)
+    </label>
+    <button id="adminSaveScheduleBtn" type="button">Guardar horario en Supabase</button>
+
+    <h4>Editar marcación / hora de ingreso</h4>
+    <select id="adminRecordSelect"></select>
+    <input id="adminEditInTime" type="time" />
+    <input id="adminEditOutTime" type="time" />
+    <input id="adminEditReason" type="text" placeholder="Motivo del ajuste (obligatorio)" />
+    <button id="adminApplyRecordEditBtn" type="button">Aplicar ajuste</button>
+  </div>
+</section>
+
+    
     <!-- ==================== MARCAR ==================== -->
     <section id="tab-marcar">
       <div class="card clock-card">
