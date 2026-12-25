@@ -2,376 +2,183 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#0f172a" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Prueba 1" />
-  <title>Prueba 1 - Control de Asistencia</title>
-  <link id="pwaIconLink" rel="icon" type="image/svg+xml" href="" />
-  <link id="pwaManifestLink" rel="manifest" href="" />
-  <link rel="stylesheet" href="./style.css" />
-
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prueba 1 — Registro de Horas</title>
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="app-header">
-    <div class="header-inner">
-      <div class="brand">
-        <div class="brand-icon">P1</div>
-        <div>
-          <div class="brand-title">Prueba 1</div>
-          <div id="syncBadge" class="brand-sub">Jornada base: 6h (extras &gt; 6h)</div>
-        </div>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">P1</div>
+      <div>
+        <h1>Prueba 1</h1>
+        <p id="syncStatusText" class="status-text">Sincronizado (Supabase) • Jornada 6h</p>
       </div>
-      <div class="header-actions">
-        <button type="button" class="icon-btn" onclick="syncNow()">
-          <span>&#128260;</span> <span>Sync</span>
-        </button>
-      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="openAdminSectionBtn" type="button" class="btn-admin">Admin</button>
+      <button id="syncBtn" type="button" class="btn-sync">Sync</button>
     </div>
   </header>
 
-  <div id="toastBox"></div>
-
   <main class="container">
-    <button id="openAdminSectionBtn" type="button" class="nav-btn">Admin</button>
-
-<section id="adminSection" class="panel" style="display: none;">
-  <div id="adminLoginBox">
-    <h3>Acceso Administrador</h3>
-    <input id="adminUserInput" type="text" placeholder="Usuario admin" autocomplete="username" />
-    <input id="adminPassInput" type="password" placeholder="Contraseña" autocomplete="current-password" />
-    <button id="adminLoginBtn" type="button">Iniciar sesión</button>
-    <p id="adminLoginMsg"></p>
-  </div>
-
-  <div id="adminPanelBox" style="display: none;">
-    <div class="admin-header">
-      <h3>Panel de Administrador</h3>
-      <button id="adminLogoutBtn" type="button">Cerrar sesión</button>
-    </div>
-
-    <h4>Horario y restricción de ingreso</h4>
-    <label>
-      Nombre del turno
-      <input id="adminShiftName" type="text" value="Turno Base 6h" />
-    </label>
-    <label>
-      Hora de entrada oficial
-      <input id="adminEntryTime" type="time" value="07:00" />
-    </label>
-    <label>
-      Hora de salida oficial
-      <input id="adminExitTime" type="time" value="13:00" />
-    </label>
-    <label>
-      Tolerancia tardanza (min)
-      <input id="adminToleranceMin" type="number" min="0" value="0" />
-    </label>
-    <label>
-      <input id="adminClampEarly" type="checkbox" checked />
-      No contar ingresos anticipados (si llega 06:58, inicia cálculo a las 07:00)
-    </label>
-    <button id="adminSaveScheduleBtn" type="button">Guardar horario en Supabase</button>
-
-    <h4>Editar marcación / hora de ingreso</h4>
-    <select id="adminRecordSelect"></select>
-    <input id="adminEditInTime" type="time" />
-    <input id="adminEditOutTime" type="time" />
-    <input id="adminEditReason" type="text" placeholder="Motivo del ajuste (obligatorio)" />
-    <button id="adminApplyRecordEditBtn" type="button">Aplicar ajuste</button>
-  </div>
-</section>
-
-
-    <section id="adminSection" class="panel" style="display: none;">
-  <div id="adminLoginBox">
-    <h3>Acceso Administrador</h3>
-    <input id="adminUserInput" type="text" placeholder="Usuario admin" autocomplete="username" />
-    <input id="adminPassInput" type="password" placeholder="Contraseña" autocomplete="current-password" />
-    <button id="adminLoginBtn" type="button">Iniciar sesión</button>
-    <p id="adminLoginMsg"></p>
-  </div>
-
-  <div id="adminPanelBox" style="display: none;">
-    <div class="admin-header">
-      <h3>Panel de Administrador</h3>
-      <button id="adminLogoutBtn" type="button">Cerrar sesión</button>
-    </div>
-
-    <h4>Horario y restricción de ingreso</h4>
-    <label>
-      Nombre del turno
-      <input id="adminShiftName" type="text" value="Turno Base 6h" />
-    </label>
-    <label>
-      Hora de entrada oficial
-      <input id="adminEntryTime" type="time" value="07:00" />
-    </label>
-    <label>
-      Hora de salida oficial
-      <input id="adminExitTime" type="time" value="13:00" />
-    </label>
-    <label>
-      Tolerancia tardanza (min)
-      <input id="adminToleranceMin" type="number" min="0" value="0" />
-    </label>
-    <label>
-      <input id="adminClampEarly" type="checkbox" checked />
-      No contar ingresos anticipados (si llega 06:58, inicia cálculo a las 07:00)
-    </label>
-    <button id="adminSaveScheduleBtn" type="button">Guardar horario en Supabase</button>
-
-    <h4>Editar marcación / hora de ingreso</h4>
-    <select id="adminRecordSelect"></select>
-    <input id="adminEditInTime" type="time" />
-    <input id="adminEditOutTime" type="time" />
-    <input id="adminEditReason" type="text" placeholder="Motivo del ajuste (obligatorio)" />
-    <button id="adminApplyRecordEditBtn" type="button">Aplicar ajuste</button>
-  </div>
-</section>
-
-    
-    <!-- ==================== MARCAR ==================== -->
-    <section id="tab-marcar">
-      <div class="card clock-card">
-        <div id="liveClock" class="clock-time">00:00:00</div>
-        <div id="liveDate" class="clock-date">Cargando fecha...</div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">
-          <span>Registro de Entrada y Salida</span>
-          <span class="badge badge-blue">F1 / F4</span>
+    <!-- Panel de Administrador (oculto hasta pulsar Admin) -->
+    <section id="adminSection" class="card admin-section" aria-hidden="true">
+      <div id="adminLoginBox">
+        <div class="card-header">
+          <h2>Acceso Administrador</h2>
         </div>
-
-        <label class="field-label" for="markCodeInput">Código de empleado (obligatorio)</label>
-        <input id="markCodeInput" type="text" placeholder="Ej: EMP001" autocomplete="off" oninput="onCodeSearch()" />
-
-        <div id="markEmpPreview" class="emp-preview-card hidden">
-          <div id="markEmpAvatarWrap"></div>
-          <div style="flex:1; min-width:0;">
-            <div id="markEmpName" class="font-bold" style="font-size:15px;"></div>
-            <div id="markEmpRole" class="text-sm text-muted"></div>
-            <div class="mt-2" style="display:flex; gap:6px; flex-wrap:wrap;">
-              <span id="markEmpCodeBadge" class="badge badge-blue"></span>
-              <span id="markEmpTodayBadge" class="badge badge-slate"></span>
-            </div>
-          </div>
-        </div>
-
-        <div class="f-buttons-grid">
-          <button type="button" class="f-btn f-btn-f1" onclick="registerMark('F1')">
-            <span class="f-btn-key">F1</span>
-            <span class="f-btn-lbl">INGRESO</span>
-          </button>
-          <button type="button" class="f-btn f-btn-f4" onclick="registerMark('F4')">
-            <span class="f-btn-key">F4</span>
-            <span class="f-btn-lbl">SALIDA</span>
-          </button>
-        </div>
-
-        <p class="text-xs text-muted text-center mt-2">
-          Puedes marcar <strong>solo con el código</strong>, o activar la cámara abajo (una de dos).
-        </p>
-
-        <div class="photo-box">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-sm font-bold">Cámara (opcional al marcar)</span>
-            <button type="button" id="markClearPhotoBtn" class="btn btn-sm btn-dark hidden" onclick="clearMarkPhoto()">Quitar</button>
-          </div>
-          <div class="photo-stage">
-            <video id="markVideo" autoplay playsinline muted class="hidden"></video>
-            <img id="markPhotoImg" alt="Captura facial" class="hidden" />
-            <div id="markPhotoPlaceholder" class="photo-placeholder">Opcional: activa la cámara si deseas registrar foto.</div>
-          </div>
-          <div class="cam-grid">
-            <button type="button" id="markStartCamBtn" class="btn btn-blue btn-sm" style="grid-column: span 2;" onclick="startLiveCamera('mark')">&#127909; Habilitar cámara</button>
-            <button type="button" id="markCaptureBtn" class="btn btn-green btn-sm hidden" onclick="captureLivePhoto('mark')">&#128248; Capturar</button>
-            <button type="button" id="markStopCamBtn" class="btn btn-red btn-sm hidden" onclick="stopLiveCamera('mark')">&#10006; Cerrar cámara</button>
-          </div>
-          <p id="markCamStatus" class="text-xs text-muted text-center mt-2"></p>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">
-          <span>Marcaciones de hoy</span>
-          <span id="todayCountBadge" class="badge badge-slate">0</span>
-        </div>
-        <div id="todayMarksList"></div>
-      </div>
-    </section>
-
-    <!-- ==================== EMPLEADOS ==================== -->
-    <section id="tab-empleados" class="hidden">
-      <div class="card">
-        <div class="card-title">
-          <span>Registrar Empleado</span>
-          <button type="button" class="btn btn-sm btn-dark" onclick="generateEmpCode()">Autogenerar código</button>
-        </div>
-
-        <form id="empForm" onsubmit="saveEmployee(event)" class="flex-col gap-3">
-          <div>
-            <label class="field-label" for="empName">Nombre completo</label>
-            <input id="empName" type="text" placeholder="Ej: Juan Pérez" required />
-          </div>
-          <div>
-            <label class="field-label" for="empRole">Cargo</label>
-            <input id="empRole" type="text" placeholder="Ej: Operario" required />
-          </div>
-          <div>
-            <label class="field-label" for="empCode">Código único</label>
-            <input id="empCode" type="text" placeholder="Ej: EMP001" required />
-          </div>
-
-          <div class="photo-box">
-            <div class="flex items-center justify-between mb-2">
-              <span class="text-sm font-bold">Foto del trabajador (subir archivo o cámara)</span>
-              <button type="button" id="empClearPhotoBtn" class="btn btn-sm btn-dark hidden" onclick="clearEmpPhoto()">Quitar</button>
-            </div>
-            <div class="photo-stage" style="max-height:190px;">
-              <video id="empVideo" autoplay playsinline muted class="hidden"></video>
-              <img id="empPhotoImg" alt="Foto de empleado" class="hidden" />
-              <div id="empPhotoPlaceholder" class="photo-placeholder">Sube una imagen o captura con la cámara.</div>
-            </div>
-            <div class="cam-grid">
-              <label class="btn btn-dark btn-sm" style="cursor:pointer;">
-                &#128444;&#65039; Subir archivo
-                <input id="empGallery" type="file" accept="image/*" class="file-hidden" onchange="onEmpFileSelected(event)" />
-              </label>
-              <button type="button" id="empStartCamBtn" class="btn btn-blue btn-sm" onclick="startLiveCamera('emp')">&#127909; Abrir cámara</button>
-              <button type="button" id="empCaptureBtn" class="btn btn-green btn-sm hidden" onclick="captureLivePhoto('emp')">&#128248; Capturar</button>
-              <button type="button" id="empStopCamBtn" class="btn btn-red btn-sm hidden" onclick="stopLiveCamera('emp')">&#10006; Cerrar cámara</button>
-            </div>
-          </div>
-
-          <button type="submit" class="btn btn-green w-full">Guardar Empleado</button>
-        </form>
-      </div>
-
-      <div class="card">
-        <div class="card-title">
-          <span>Lista de Empleados</span>
-          <span id="empCountBadge" class="badge badge-blue">0</span>
-        </div>
-        <div id="employeesList"></div>
-      </div>
-    </section>
-
-    <!-- ==================== HISTORIAL ==================== -->
-    <section id="tab-historial" class="hidden">
-      <div class="card">
-        <div class="card-title">
-          <span>Historial y Edición Manual</span>
-          <button type="button" class="btn btn-sm btn-blue" onclick="openAddManualModal()">+ Nuevo registro</button>
-        </div>
-
-        <div class="grid-2 mb-3">
-          <div>
-            <label class="field-label" for="histFilterDate">Fecha</label>
-            <input id="histFilterDate" type="date" onchange="renderAll()" />
-          </div>
-          <div>
-            <label class="field-label" for="histFilterEmp">Empleado</label>
-            <select id="histFilterEmp" onchange="renderAll()"><option value="">Todos</option></select>
-          </div>
-        </div>
-        <div id="historyList"></div>
-      </div>
-    </section>
-
-    <!-- ==================== REPORTE PDF ==================== -->
-    <section id="tab-pdf" class="hidden">
-      <div class="card no-print">
-        <div class="card-title"><span>Reporte Semanal (Lunes a Domingo)</span></div>
-        <div class="grid-2 mb-3">
-          <div>
-            <label class="field-label" for="reportRefDate">Fecha de la semana</label>
-            <input id="reportRefDate" type="date" onchange="renderWeeklyReport()" />
-          </div>
-          <div>
-            <label class="field-label" for="reportEmpFilter">Empleado</label>
-            <select id="reportEmpFilter" onchange="renderWeeklyReport()"><option value="">Todos</option></select>
-          </div>
-        </div>
-        <div class="grid-2">
-          <button type="button" class="btn btn-green" onclick="downloadWeeklyPDF()">&#128196; Descargar PDF</button>
-          <button type="button" class="btn btn-dark" onclick="printWeeklyReport()">&#128424;&#65039; Imprimir / Compartir</button>
-        </div>
-        <p class="text-xs text-muted text-center mt-2">
-          Jornada base: <strong>6 horas por día</strong>. Todo lo que supere las 6h se cuenta como <strong>hora extra</strong>.
-        </p>
-      </div>
-      <div id="weeklyReportPreview"></div>
-    </section>
-
-    <!-- ==================== ACTIVIDAD ==================== -->
-    <section id="tab-actividad" class="hidden">
-      <div class="card">
-        <div class="card-title"><span>Respaldo Anti-pérdida</span></div>
-        <div class="grid-2">
-          <button type="button" class="btn btn-blue" onclick="exportBackupJSON()">&#11015;&#65039; Exportar JSON</button>
-          <label class="btn btn-dark" style="cursor:pointer;">
-            &#11014;&#65039; Restaurar JSON
-            <input id="restoreJsonInput" type="file" accept=".json,application/json" class="file-hidden" onchange="importBackupJSON(event)" />
+        <div class="form-grid">
+          <label class="field">
+            <span>Usuario</span>
+            <input id="adminUserInput" type="text" placeholder="admin" autocomplete="username" />
+          </label>
+          <label class="field">
+            <span>Contraseña</span>
+            <input id="adminPassInput" type="password" placeholder="••••••••" autocomplete="current-password" />
           </label>
         </div>
+        <div class="actions-row">
+          <button id="adminLoginBtn" type="button" class="btn-primary">Iniciar sesión</button>
+        </div>
+        <p id="adminLoginMsg" class="msg-text"></p>
       </div>
 
-      <div class="card">
-        <div class="card-title">
-          <span>Auditoría de Actividad</span>
-          <span id="logCountBadge" class="badge badge-slate">0</span>
+      <div id="adminPanelBox" class="hidden">
+        <div class="card-header">
+          <h2>Panel de Administrador</h2>
+          <button id="adminLogoutBtn" type="button" class="btn-secondary">Cerrar sesión</button>
         </div>
-        <div id="auditLogList"></div>
+
+        <h3 class="sub-title">Horario y restricción de ingreso</h3>
+        <div class="form-grid">
+          <label class="field">
+            <span>Nombre del turno</span>
+            <input id="adminShiftName" type="text" value="Turno Base 6h" />
+          </label>
+          <label class="field">
+            <span>Hora de entrada oficial</span>
+            <input id="adminEntryTime" type="time" value="07:00" />
+          </label>
+          <label class="field">
+            <span>Hora de salida oficial</span>
+            <input id="adminExitTime" type="time" value="13:00" />
+          </label>
+          <label class="field">
+            <span>Tolerancia tardanza (min)</span>
+            <input id="adminToleranceMin" type="number" min="0" value="0" />
+          </label>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="adminClampEarly" type="checkbox" checked />
+          <span>No contar ingresos anticipados (si llega 06:58, inicia cálculo a las 07:00)</span>
+        </label>
+
+        <div class="actions-row">
+          <button id="adminSaveScheduleBtn" type="button" class="btn-primary">Guardar horario en Supabase</button>
+        </div>
+
+        <h3 class="sub-title">Editar marcación / hora de ingreso</h3>
+        <div class="form-grid">
+          <label class="field field-full">
+            <span>Registro</span>
+            <select id="adminRecordSelect"></select>
+          </label>
+          <label class="field">
+            <span>Entrada</span>
+            <input id="adminEditInTime" type="time" />
+          </label>
+          <label class="field">
+            <span>Salida</span>
+            <input id="adminEditOutTime" type="time" />
+          </label>
+          <label class="field field-full">
+            <span>Motivo del ajuste (obligatorio)</span>
+            <input id="adminEditReason" type="text" placeholder="Ej. Corrección por turno oficial" />
+          </label>
+        </div>
+
+        <div class="actions-row">
+          <button id="adminApplyRecordEditBtn" type="button" class="btn-primary">Aplicar ajuste</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Vistas principales -->
+    <section id="tab-marcar" class="tab-panel" data-tab="marcar">
+      <div class="card">
+        <div class="card-header">
+          <h2>Marcar Asistencia</h2>
+        </div>
+        <p class="muted">Usa tu flujo actual de marcación. La regla de hora efectiva se aplica al calcular horas.</p>
+      </div>
+    </section>
+
+    <section id="tab-empleados" class="tab-panel" data-tab="empleados">
+      <div class="card">
+        <div class="card-header">
+          <h2>Empleados</h2>
+        </div>
+        <div id="employeesContainer"></div>
+      </div>
+    </section>
+
+    <section id="tab-historial" class="tab-panel is-active" data-tab="historial">
+      <div class="card">
+        <div class="card-header">
+          <h2>Historial y Edición Manual</h2>
+          <button id="addRecordBtn" type="button" class="btn-primary">+ Nuevo registro</button>
+        </div>
+
+        <div class="filters-grid">
+          <label class="field">
+            <span>Fecha</span>
+            <input id="filterDate" type="date" />
+          </label>
+          <label class="field">
+            <span>Empleado</span>
+            <select id="filterEmployee">
+              <option value="ALL">Todos</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="recordsList" class="records-list"></div>
+      </div>
+    </section>
+
+    <section id="tab-pdf" class="tab-panel" data-tab="pdf">
+      <div class="card">
+        <div class="card-header">
+          <h2>Exportar PDF</h2>
+        </div>
+        <p class="muted">En la web descarga/imprime normal; en el APK abre el menú nativo para guardar o imprimir.</p>
+        <button id="exportPdfBtn" type="button" class="btn-primary">Generar y exportar PDF</button>
+      </div>
+    </section>
+
+    <section id="tab-actividad" class="tab-panel" data-tab="actividad">
+      <div class="card">
+        <div class="card-header">
+          <h2>Actividad</h2>
+        </div>
+        <div id="auditList" class="audit-list"></div>
       </div>
     </section>
   </main>
 
-  <nav class="bottom-nav no-print">
-    <div class="bottom-nav-inner">
-      <button type="button" class="nav-tab active" data-tab="marcar" onclick="switchTab('marcar')"><span class="ico">&#9201;&#65039;</span><span>Marcar</span></button>
-      <button type="button" class="nav-tab" data-tab="empleados" onclick="switchTab('empleados')"><span class="ico">&#128101;</span><span>Empleados</span></button>
-      <button type="button" class="nav-tab" data-tab="historial" onclick="switchTab('historial')"><span class="ico">&#128221;</span><span>Historial</span></button>
-      <button type="button" class="nav-tab" data-tab="pdf" onclick="switchTab('pdf')"><span class="ico">&#128196;</span><span>PDF</span></button>
-      <button type="button" class="nav-tab" data-tab="actividad" onclick="switchTab('actividad')"><span class="ico">&#128737;&#65039;</span><span>Actividad</span></button>
-    </div>
+  <nav class="bottom-nav" aria-label="Navegación principal">
+    <button type="button" class="nav-item" data-target="marcar">Marcar</button>
+    <button type="button" class="nav-item" data-target="empleados">Empleados</button>
+    <button type="button" class="nav-item is-active" data-target="historial">Historial</button>
+    <button type="button" class="nav-item" data-target="pdf">PDF</button>
+    <button type="button" class="nav-item" data-target="actividad">Actividad</button>
   </nav>
 
-  <div id="editModal" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div class="card-title">
-        <span id="editModalTitle">Editar Registro</span>
-        <button type="button" class="btn btn-sm btn-dark" onclick="closeEditModal()">&times;</button>
-      </div>
-      <form onsubmit="saveEditModal(event)" class="flex-col gap-3">
-        <input id="editEmpCode" type="hidden" />
-        <div id="editEmpSelectWrap">
-          <label class="field-label" for="editEmpSelect">Empleado</label>
-          <select id="editEmpSelect"></select>
-        </div>
-        <div>
-          <label class="field-label" for="editDate">Fecha</label>
-          <input id="editDate" type="date" required />
-        </div>
-        <div class="flex items-center gap-2">
-          <input id="editDayOff" type="checkbox" onchange="toggleEditDayOff()" style="width:18px;height:18px;" />
-          <label for="editDayOff" class="text-sm font-bold">Marcar como Día Libre</label>
-        </div>
-        <div id="editTimesWrap" class="grid-2">
-          <div><label class="field-label" for="editInTime">Entrada (F1)</label><input id="editInTime" type="time" /></div>
-          <div><label class="field-label" for="editOutTime">Salida (F4)</label><input id="editOutTime" type="time" /></div>
-        </div>
-        <div class="grid-2 mt-2">
-          <button type="button" class="btn btn-dark" onclick="closeEditModal()">Cancelar</button>
-          <button type="submit" class="btn btn-green">Guardar</button>
-        </div>
-      </form>
-    </div>
-  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
