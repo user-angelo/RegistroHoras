@@ -27,24 +27,24 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Ensure Capacitor project & compatible plugins
+      - name: Install Capacitor plugins safely
         run: |
           set -e
           if [ ! -f package.json ]; then
             npm init -y
-            npm install --no-audit --no-fund @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+            npm install --no-audit --no-fund --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           fi
 
           CAP_MAJOR=$(node -p "try { const v = require('./package.json').dependencies?.['@capacitor/core'] || ''; const m = v.match(/\d+/); m ? m[0] : '6'; } catch { '6'; }")
-          echo "Detectado Capacitor major: ${CAP_MAJOR}"
-          npm install --no-audit --no-fund "@capacitor/filesystem@${CAP_MAJOR}" "@capacitor/share@${CAP_MAJOR}"
+          echo "Usando plugins Capacitor v${CAP_MAJOR}"
+          npm install --no-audit --no-fund --legacy-peer-deps "@capacitor/filesystem@${CAP_MAJOR}" "@capacitor/share@${CAP_MAJOR}"
 
           if [ ! -d android ]; then
             npx cap init "Prueba 1" "com.angelo.registrohoras" --web-dir=www
             npx cap add android
           fi
 
-      - name: Prepare web assets in www/
+      - name: Copy web files to www/
         run: |
           set -e
           rm -rf www
@@ -60,26 +60,17 @@ jobs:
             esac
           done
 
-      - name: Sync Capacitor Android
+      - name: Sync Android
         run: |
           set -e
-          npx cap sync android --no-npm || npx cap sync android
+          npx cap sync android
 
-      - name: Build Debug APK (with retry)
+      - name: Build Debug APK
         working-directory: android
         run: |
           set -e
           chmod +x gradlew
-          ATTEMPT=1
-          MAX_ATTEMPTS=3
-          until ./gradlew assembleDebug --no-daemon --stacktrace; do
-            if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
-              exit 1
-            fi
-            echo "Gradle falló en intento ${ATTEMPT}, reintentando en 15s..."
-            ATTEMPT=$((ATTEMPT + 1))
-            sleep 15
-          done
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -87,3 +78,4 @@ jobs:
           name: Prueba1-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+ 
