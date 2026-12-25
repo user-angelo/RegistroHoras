@@ -27,16 +27,16 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Capacitor plugins safely
+      - name: Prepare Capacitor and plugins
         run: |
           set -e
+          rm -f package-lock.json
           if [ ! -f package.json ]; then
             npm init -y
             npm install --no-audit --no-fund --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           fi
 
           CAP_MAJOR=$(node -p "try { const v = require('./package.json').dependencies?.['@capacitor/core'] || ''; const m = v.match(/\d+/); m ? m[0] : '6'; } catch { '6'; }")
-          echo "Usando plugins Capacitor v${CAP_MAJOR}"
           npm install --no-audit --no-fund --legacy-peer-deps "@capacitor/filesystem@${CAP_MAJOR}" "@capacitor/share@${CAP_MAJOR}"
 
           if [ ! -d android ]; then
@@ -78,4 +78,3 @@ jobs:
           name: Prueba1-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
- 
