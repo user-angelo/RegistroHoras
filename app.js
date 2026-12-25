@@ -1,5 +1,5 @@
 const SUPABASE_URL = 'https://vgyhkvtzytfluulartkq.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_ttJE3tgF67fuBlmBIwzA7Q_ROF8AD0o'; // Mantén aquí la misma clave que ya te funciona
+const SUPABASE_ANON_KEY = 'sb_publishable_ttJE3tgF67fuBlmBIwzA7Q_ROF8AD0o'; // Mantén tu anon key actual
 const SYNC_ROOM_KEY = 'RegistroHoras-Prueba1';
 const JORNADA_BASE_HORAS = 6;
 
@@ -8,6 +8,7 @@ const KEY_EMPLOYEES = 'p1_employees_v1';
 const KEY_LOGS = 'p1_logs_v1';
 const KEY_SCHEDULE = 'p1_schedule_v1';
 
+let stateColumnName = null;
 let records = [];
 let employees = [];
 let auditLogs = [];
@@ -30,15 +31,12 @@ function supabaseHeaders() {
   };
 }
 
-function pad2(n) {
-  return String(n).padStart(2, '0');
-}
+function pad2(n) { return String(n).padStart(2, '0'); }
 
 function toMinutes(hhmm) {
   if (!hhmm || !hhmm.includes(':')) return null;
   const [h, m] = hhmm.split(':').map(Number);
-  if (Number.isNaN(h) || Number.isNaN(m)) return null;
-  return h * 60 + m;
+  return Number.isNaN(h) || Number.isNaN(m) ? null : h * 60 + m;
 }
 
 function toHHMM(totalMin) {
@@ -46,25 +44,21 @@ function toHHMM(totalMin) {
   return `${pad2(Math.floor(norm / 60))}:${pad2(norm % 60)}`;
 }
 
-function showToast(message, type = 'info') {
-  const toast = document.getElementById('toast');
-  if (!toast) return;
-  toast.textContent = message;
-  toast.dataset.type = type;
-  toast.classList.add('is-visible');
-  clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => {
-    toast.classList.remove('is-visible');
-  }, 2600);
+function showToast(message, isError = false) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle('is-error', isError);
+  el.classList.add('is-visible');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.remove('is-visible'), 2600);
 }
 
 function getEffectiveEntryTime(rawInTime) {
-  if (!rawInTime) return '';
-  if (!activeSchedule.clampEarlyEntry || !activeSchedule.entryTime) return rawInTime;
+  if (!rawInTime || !activeSchedule.clampEarlyEntry || !activeSchedule.entryTime) return rawInTime || '';
   const inMin = toMinutes(rawInTime);
-  const officialMin = toMinutes(activeSchedule.entryTime);
-  if (inMin === null || officialMin === null) return rawInTime;
-  return inMin < officialMin ? toHHMM(officialMin) : rawInTime;
+  const offMin = toMinutes(activeSchedule.entryTime);
+  return inMin !== null && offMin !== null && inMin < offMin ? toHHMM(offMin) : rawInTime;
 }
 
 function calcHours(inTime, outTime) {
@@ -75,15 +69,12 @@ function calcHours(inTime, outTime) {
     return { effectiveIn, totalHours: 0, extraHours: 0 };
   }
   const totalHours = (outMin - inMin) / 60;
-  const extraHours = Math.max(0, totalHours - JORNADA_BASE_HORAS);
-  return { effectiveIn, totalHours, extraHours };
+  return { effectiveIn, totalHours, extraHours: Math.max(0, totalHours - JORNADA_BASE_HORAS) };
 }
 
-function formatHoursLabel(decimalHours) {
-  const totalMin = Math.round(decimalHours * 60);
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  return `${h}h ${pad2(m)}m`;
+function formatHours(hDec) {
+  const mins = Math.round(hDec * 60);
+  return `${Math.floor(mins / 60)}h ${pad2(mins % 60)}m`;
 }
 
 function loadLocal() {
@@ -91,15 +82,9 @@ function loadLocal() {
     records = JSON.parse(localStorage.getItem(KEY_RECORDS) || '[]');
     employees = JSON.parse(localStorage.getItem(KEY_EMPLOYEES) || '[]');
     auditLogs = JSON.parse(localStorage.getItem(KEY_LOGS) || '[]');
-    const savedSchedule = JSON.parse(localStorage.getItem(KEY_SCHEDULE) || 'null');
-    if (savedSchedule && savedSchedule.entryTime) {
-      activeSchedule = { ...activeSchedule, ...savedSchedule };
-    }
-  } catch (_) {
-    records = [];
-    employees = [];
-    auditLogs = [];
-  }
+    const sched = JSON.parse(localStorage.getItem(KEY_SCHEDULE) || 'null');
+    if (sched?.entryTime) activeSchedule = { ...activeSchedule, ...sched };
+  } catch (_) {}
 }
 
 function saveLocal() {
@@ -109,39 +94,87 @@ function saveLocal() {
   localStorage.setItem(KEY_SCHEDULE, JSON.stringify(activeSchedule));
 }
 
-async function syncState() {
-  const statusEl = document.getElementById('syncStatusText');
-  try {
-    const payload = {
-      room_key: SYNC_ROOM_KEY,
-      state_json: {
-        records,
-        employees,
-        auditLogs,
-        schedule: activeSchedule
-      },
-      updated_at: new Date().toISOString()
-    };
+function extractStateObject(row) {
+  if (!row || typeof row !== 'object') return null;
+  for (const key of ['state_json', 'payload', 'data', 'state']) {
+    if (row[key] && typeof row[key] === 'object') {
+      stateColumnName = key;
+      return row[key];
+    }
+  }
+  return null;
+}
 
+async function pullFromSupabase() {
+  const url = `${SUPABASE_URL}/rest/v1/prueba1_state?room_key=eq.${encodeURIComponent(SYNC_ROOM_KEY)}&select=*`;
+  const res = await fetch(url, { headers: supabaseHeaders() });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const rows = await res.json();
+  const row = Array.isArray(rows) ? rows[0] : null;
+  if (!row) return false;
+
+  const parsed = extractStateObject(row);
+  if (!parsed) return false;
+
+  if (Array.isArray(parsed.records) && parsed.records.length) records = parsed.records;
+  if (Array.isArray(parsed.employees)) employees = parsed.employees;
+  if (Array.isArray(parsed.auditLogs)) auditLogs = parsed.auditLogs;
+  if (parsed.schedule?.entryTime) activeSchedule = { ...activeSchedule, ...parsed.schedule };
+  saveLocal();
+  return true;
+}
+
+async function pushToSupabase() {
+  const candidates = stateColumnName
+    ? [stateColumnName]
+    : ['state_json', 'payload', 'data', 'state'];
+
+  const stateObj = { records, employees, auditLogs, schedule: activeSchedule };
+  let lastError = null;
+
+  for (const col of candidates) {
+    const body = [{
+      room_key: SYNC_ROOM_KEY,
+      [col]: stateObj,
+      updated_at: new Date().toISOString()
+    }];
     const res = await fetch(`${SUPABASE_URL}/rest/v1/prueba1_state?on_conflict=room_key`, {
       method: 'POST',
       headers: {
         ...supabaseHeaders(),
         Prefer: 'resolution=merge-duplicates,return=representation'
       },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(body)
     });
+    if (res.ok) {
+      stateColumnName = col;
+      return;
+    }
+    lastError = new Error(`HTTP ${res.status}`);
+  }
+  throw lastError || new Error('Error al guardar estado');
+}
 
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+async function syncState({ pullFirst = false } = {}) {
+  const statusEl = document.getElementById('syncStatusText');
+  try {
+    if (pullFirst) {
+      await pullFromSupabase();
+    } else {
+      await pushToSupabase();
+    }
     if (statusEl) {
       statusEl.textContent = `Sincronizado (Supabase) • Jornada ${JORNADA_BASE_HORAS}h`;
+      statusEl.classList.remove('is-error');
     }
-    showToast('Sincronizado con Supabase', 'success');
+    renderAll();
+    showToast('Sincronizado con Supabase.', false);
   } catch (err) {
     if (statusEl) {
       statusEl.textContent = `Error sync (${err.message}) • Jornada ${JORNADA_BASE_HORAS}h`;
+      statusEl.classList.add('is-error');
     }
-    showToast('Error al sincronizar: ' + err.message, 'warning');
+    showToast(`Error al sincronizar: ${err.message}`, true);
   }
 }
 
@@ -161,7 +194,7 @@ async function adminLogin(username, password) {
 }
 
 async function adminSaveSchedule(payload) {
-  if (!adminSession.logged) throw new Error('Sesión de administrador requerida');
+  if (!adminSession.logged) throw new Error('Sesión requerida');
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/save_admin_schedule`, {
     method: 'POST',
     headers: supabaseHeaders(),
@@ -179,197 +212,138 @@ async function adminSaveSchedule(payload) {
   return await res.json();
 }
 
-function isNativeMobileApp() {
-  return !!(
-    window.Capacitor &&
-    typeof window.Capacitor.isNativePlatform === 'function' &&
-    window.Capacitor.isNativePlatform()
-  );
+function updateAdminBadge() {
+  const badge = document.getElementById('adminSessionBadge');
+  const btn = document.getElementById('openAdminSectionBtn');
+  if (adminSession.logged) {
+    if (badge) { badge.textContent = `Admin: ${adminSession.username}`; badge.classList.remove('hidden'); }
+    if (btn) { btn.textContent = 'Ajustes Admin'; btn.classList.add('is-active'); }
+  } else {
+    if (badge) badge.classList.add('hidden');
+    if (btn) { btn.textContent = 'Admin'; btn.classList.remove('is-active'); }
+  }
 }
 
-async function exportPdfSmart(pdfDoc, fileName = 'reporte-asistencia.pdf') {
-  if (!isNativeMobileApp()) {
-    if (pdfDoc && typeof pdfDoc.save === 'function') {
-      pdfDoc.save(fileName);
-    } else if (typeof window.print === 'function') {
-      window.print();
-    }
-    return;
-  }
-
-  try {
-    const plugins = window.Capacitor.Plugins || {};
-    const Filesystem = plugins.Filesystem;
-    const Share = plugins.Share;
-    if (!Filesystem || !Share) {
-      throw new Error('Plugins Filesystem/Share no disponibles en el APK');
-    }
-
-    let base64Data = '';
-    if (pdfDoc && typeof pdfDoc.output === 'function') {
-      base64Data = String(pdfDoc.output('datauristring')).split(',')[1] || '';
-    } else if (pdfDoc instanceof Blob) {
-      base64Data = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-        reader.onerror = reject;
-        reader.readAsDataURL(pdfDoc);
-      });
-    } else {
-      const htmlBlob = new Blob([document.documentElement.outerHTML], { type: 'text/html' });
-      base64Data = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-        reader.onerror = reject;
-        reader.readAsDataURL(htmlBlob);
-      });
-    }
-
-    const saved = await Filesystem.writeFile({
-      path: fileName,
-      data: base64Data,
-      directory: 'CACHE'
-    });
-
-    await Share.share({
-      title: 'Reporte PDF - Prueba 1',
-      text: 'Reporte de asistencia',
-      url: saved.uri,
-      dialogTitle: 'Guardar, compartir o imprimir PDF'
-    });
-  } catch (err) {
-    showToast('No se pudo exportar en APK: ' + (err?.message || err), 'warning');
+function setAdminDrawerOpen(open) {
+  const sec = document.getElementById('adminSection');
+  if (!sec) return;
+  sec.classList.toggle('hidden', !open);
+  if (open) {
+    document.getElementById('adminLoginBox')?.classList.toggle('hidden', adminSession.logged);
+    document.getElementById('adminPanelBox')?.classList.toggle('hidden', !adminSession.logged);
+    if (adminSession.logged) renderAdminRecordOptions();
+    sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 }
 
 function renderRecords() {
   const list = document.getElementById('recordsList');
   if (!list) return;
+  const fDate = document.getElementById('filterDate')?.value || '';
+  const fEmp = document.getElementById('filterEmployee')?.value || 'ALL';
 
-  const filterDate = document.getElementById('filterDate')?.value || '';
-  const filterEmp = document.getElementById('filterEmployee')?.value || 'ALL';
-
-  const filtered = records.filter((r) => {
-    const matchDate = !filterDate || r.date === filterDate;
-    const matchEmp = filterEmp === 'ALL' || r.empCode === filterEmp;
-    return matchDate && matchEmp;
-  });
-
-  if (!filtered.length) {
-    list.innerHTML = '<p class="muted">No hay registros para el filtro seleccionado.</p>';
+  const rows = records.filter((r) => (!fDate || r.date === fDate) && (fEmp === 'ALL' || r.empCode === fEmp));
+  if (!rows.length) {
+    list.innerHTML = '<p class="muted">No hay registros para mostrar.</p>';
     return;
   }
 
-  list.innerHTML = filtered
-    .slice()
-    .reverse()
-    .map((r) => {
-      const calc = calcHours(r.inTime, r.outTime);
-      const clampedBadge =
-        r.inTime && calc.effectiveIn !== r.inTime
-          ? `<span class="pill pill-warn">Ef ${calc.effectiveIn}</span>`
-          : '';
-
-      return `
-        <article class="record-card" data-id="${r.id}">
-          <div class="record-top">
-            <strong>${r.empCode || 'EMP'}</strong>
-            <span class="pill-date">${r.date || ''}</span>
-          </div>
-          <div class="pills">
-            <span class="pill pill-ok">F1 ${r.inTime || '--:--'}</span>
-            ${clampedBadge}
-            <span class="pill pill-warn">F4 ${r.outTime || '--:--'}</span>
-            <span class="pill">${formatHoursLabel(calc.totalHours)}</span>
-            <span class="pill">Extra: ${formatHoursLabel(calc.extraHours)}</span>
-          </div>
-          <div class="record-actions">
-            <button type="button" class="btn-secondary js-edit-rec" data-id="${r.id}">Editar</button>
-            <button type="button" class="btn-danger js-del-rec" data-id="${r.id}">Borrar</button>
-          </div>
-        </article>
-      `;
-    })
-    .join('');
+  list.innerHTML = rows.slice().reverse().map((r) => {
+    const c = calcHours(r.inTime, r.outTime);
+    return `
+      <article class="record-card">
+        <div class="record-top">
+          <strong>${r.empCode || 'EMP001'}</strong>
+          <span class="pill-date">${r.date || ''}</span>
+        </div>
+        <div class="pills">
+          <span class="pill pill-f1">F1 ${r.inTime || '--:--'}</span>
+          <span class="pill pill-f4">F4 ${r.outTime || '--:--'}</span>
+          <span class="pill">${formatHours(c.totalHours)}</span>
+          <span class="pill pill-extra">Extra: ${formatHours(c.extraHours)}</span>
+        </div>
+        <div class="record-actions">
+          <button type="button" class="btn-secondary js-edit-rec" data-id="${r.id}">Editar</button>
+          <button type="button" class="btn-danger js-del-rec" data-id="${r.id}">Borrar</button>
+        </div>
+      </article>
+    `;
+  }).join('');
 }
 
 function renderAdminRecordOptions() {
   const sel = document.getElementById('adminRecordSelect');
   if (!sel) return;
   sel.innerHTML = '';
-
-  records
-    .slice()
-    .reverse()
-    .forEach((r) => {
-      const opt = document.createElement('option');
-      opt.value = r.id;
-      opt.textContent = `${r.date || ''} | ${r.empCode || ''} | Ent: ${r.inTime || '--:--'} | Sal: ${r.outTime || '--:--'}`;
-      sel.appendChild(opt);
-    });
-
-  const current = records.find((r) => String(r.id) === String(sel.value)) || records[records.length - 1];
-  if (current) {
-    sel.value = current.id;
-    const inEl = document.getElementById('adminEditInTime');
-    const outEl = document.getElementById('adminEditOutTime');
-    if (inEl) inEl.value = current.inTime || '';
-    if (outEl) outEl.value = current.outTime || '';
+  records.slice().reverse().forEach((r) => {
+    const opt = document.createElement('option');
+    opt.value = r.id;
+    opt.textContent = `${r.date || ''} | ${r.empCode || ''} | ${r.inTime || '--:--'} - ${r.outTime || '--:--'}`;
+    sel.appendChild(opt);
+  });
+  const cur = records.find((r) => String(r.id) === String(sel.value)) || records[records.length - 1];
+  if (cur) {
+    sel.value = cur.id;
+    document.getElementById('adminEditInTime').value = cur.inTime || '';
+    document.getElementById('adminEditOutTime').value = cur.outTime || '';
   }
 }
 
 function renderAudit() {
   const list = document.getElementById('auditList');
   if (!list) return;
-  if (!auditLogs.length) {
-    list.innerHTML = '<p class="muted">Sin movimientos registrados.</p>';
-    return;
-  }
-  list.innerHTML = auditLogs
-    .slice(0, 30)
-    .map((a) => `<div class="record-card"><small>${a.ts}</small><div>${a.detail || a.action}</div></div>`)
-    .join('');
+  list.innerHTML = auditLogs.length
+    ? auditLogs.slice(0, 30).map((a) => `<div class="record-card"><small>${a.ts}</small><div>${a.detail || a.action}</div></div>`).join('')
+    : '<p class="muted">Sin movimientos registrados.</p>';
 }
 
 function renderAll() {
-  const empSelect = document.getElementById('filterEmployee');
-  if (empSelect) {
-    const prev = empSelect.value || 'ALL';
+  const empSel = document.getElementById('filterEmployee');
+  if (empSel) {
+    const prev = empSel.value || 'ALL';
     const codes = Array.from(new Set(records.map((r) => r.empCode).filter(Boolean)));
-    empSelect.innerHTML = '<option value="ALL">Todos</option>' + codes.map((c) => `<option value="${c}">${c}</option>`).join('');
-    empSelect.value = codes.includes(prev) ? prev : 'ALL';
+    empSel.innerHTML = '<option value="ALL">Todos</option>' + codes.map((c) => `<option value="${c}">${c}</option>`).join('');
+    empSel.value = codes.includes(prev) ? prev : 'ALL';
   }
   renderRecords();
   renderAudit();
   if (adminSession.logged) renderAdminRecordOptions();
 }
 
-function toggleAdminSection(forceOpen = null) {
-  const sec = document.getElementById('adminSection');
-  const btn = document.getElementById('openAdminSectionBtn');
-  if (!sec) return;
+function isNativeMobileApp() {
+  return !!(window.Capacitor?.isNativePlatform?.());
+}
 
-  const shouldOpen = forceOpen !== null ? forceOpen : !sec.classList.contains('is-open');
-  sec.classList.toggle('is-open', shouldOpen);
-  sec.style.display = shouldOpen ? 'block' : 'none';
-  sec.setAttribute('aria-hidden', String(!shouldOpen));
-  btn?.classList.toggle('is-open', shouldOpen);
-
-  if (shouldOpen) {
-    sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    if (adminSession.logged) renderAdminRecordOptions();
+async function exportPdfSmart(fileName = 'reporte-asistencia.pdf') {
+  if (!isNativeMobileApp()) {
+    window.print();
+    return;
   }
+  const { Filesystem, Share } = window.Capacitor?.Plugins || {};
+  if (!Filesystem || !Share) {
+    showToast('Plugins Filesystem/Share no disponibles en el APK', true);
+    return;
+  }
+  const htmlBlob = new Blob([document.documentElement.outerHTML], { type: 'text/html' });
+  const base64Data = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = reject;
+    reader.readAsDataURL(htmlBlob);
+  });
+  const saved = await Filesystem.writeFile({ path: fileName, data: base64Data, directory: 'CACHE' });
+  await Share.share({ title: 'Reporte PDF - Prueba 1', url: saved.uri, dialogTitle: 'Guardar o imprimir PDF' });
 }
 
 function bindEvents() {
-  document.getElementById('openAdminSectionBtn')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    toggleAdminSection();
+  document.getElementById('openAdminSectionBtn')?.addEventListener('click', () => {
+    const sec = document.getElementById('adminSection');
+    setAdminDrawerOpen(sec?.classList.contains('hidden'));
   });
+  document.getElementById('closeAdminDrawerBtn')?.addEventListener('click', () => setAdminDrawerOpen(false));
+  document.getElementById('hideAdminDrawerBtn')?.addEventListener('click', () => setAdminDrawerOpen(false));
 
-  document.getElementById('syncBtn')?.addEventListener('click', () => {
-    syncState();
-  });
+  document.getElementById('syncBtn')?.addEventListener('click', () => syncState({ pullFirst: false }));
 
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -381,9 +355,16 @@ function bindEvents() {
 
   document.getElementById('filterDate')?.addEventListener('change', renderRecords);
   document.getElementById('filterEmployee')?.addEventListener('change', renderRecords);
+  document.getElementById('exportPdfBtn')?.addEventListener('click', () => exportPdfSmart());
 
-  document.getElementById('exportPdfBtn')?.addEventListener('click', () => {
-    exportPdfSmart(null, 'reporte-asistencia.pdf');
+  document.getElementById('quickSaveBtn')?.addEventListener('click', async () => {
+    const empCode = (document.getElementById('quickEmpCode')?.value || 'EMP001').trim();
+    const date = document.getElementById('quickDate')?.value || new Date().toISOString().slice(0, 10);
+    const inTime = document.getElementById('quickInTime')?.value || '07:00';
+    const outTime = document.getElementById('quickOutTime')?.value || '13:00';
+    records.push({ id: `${Date.now()}`, empCode, date, inTime, outTime });
+    saveLocal();
+    await syncState({ pullFirst: false });
   });
 
   document.getElementById('adminLoginBtn')?.addEventListener('click', async () => {
@@ -392,50 +373,48 @@ function bindEvents() {
     const msg = document.getElementById('adminLoginMsg');
     try {
       const ok = await adminLogin(u, p);
-      if (!ok) {
-        if (msg) msg.textContent = 'Credenciales inválidas.';
-        return;
-      }
-      document.getElementById('adminLoginBox')?.classList.add('hidden');
-      document.getElementById('adminPanelBox')?.classList.remove('hidden');
+      if (!ok) { if (msg) msg.textContent = 'Credenciales inválidas.'; return; }
+      if (msg) msg.textContent = '';
+      updateAdminBadge();
       document.getElementById('adminShiftName').value = activeSchedule.shiftName;
       document.getElementById('adminEntryTime').value = activeSchedule.entryTime;
       document.getElementById('adminExitTime').value = activeSchedule.exitTime;
       document.getElementById('adminToleranceMin').value = activeSchedule.toleranceMinutes;
       document.getElementById('adminClampEarly').checked = !!activeSchedule.clampEarlyEntry;
       renderAdminRecordOptions();
-      if (msg) msg.textContent = '';
-      showToast('Sesión de administrador iniciada', 'success');
+      // Oculta el cajón tras iniciar sesión y deja el badge "Admin: usuario" visible
+      setAdminDrawerOpen(false);
+      showToast(`Modo administrador activo (${adminSession.username})`, false);
     } catch (err) {
-      if (msg) msg.textContent = 'Error: ' + err.message;
+      if (msg) msg.textContent = `Error: ${err.message}`;
     }
   });
 
   document.getElementById('adminLogoutBtn')?.addEventListener('click', () => {
     adminSession = { logged: false, username: '', password: '' };
-    document.getElementById('adminPanelBox')?.classList.add('hidden');
-    document.getElementById('adminLoginBox')?.classList.remove('hidden');
     document.getElementById('adminPassInput').value = '';
+    updateAdminBadge();
+    setAdminDrawerOpen(false);
+    showToast('Sesión de administrador cerrada', false);
   });
 
   document.getElementById('adminSaveScheduleBtn')?.addEventListener('click', async () => {
     if (!adminSession.logged) return;
     try {
-      const nextSchedule = {
+      const next = {
         shiftName: document.getElementById('adminShiftName').value.trim() || 'Turno Base 6h',
         entryTime: document.getElementById('adminEntryTime').value || '07:00',
         exitTime: document.getElementById('adminExitTime').value || '13:00',
         toleranceMinutes: Number(document.getElementById('adminToleranceMin').value) || 0,
         clampEarlyEntry: !!document.getElementById('adminClampEarly').checked
       };
-      await adminSaveSchedule(nextSchedule);
-      activeSchedule = nextSchedule;
+      await adminSaveSchedule(next);
+      activeSchedule = next;
       saveLocal();
-      await syncState();
-      renderAll();
-      showToast('Horario guardado y aplicado', 'success');
+      await syncState({ pullFirst: false });
+      setAdminDrawerOpen(false);
     } catch (err) {
-      showToast('Error al guardar horario: ' + err.message, 'warning');
+      showToast(`Error al guardar horario: ${err.message}`, true);
     }
   });
 
@@ -452,76 +431,58 @@ function bindEvents() {
     const newIn = document.getElementById('adminEditInTime').value;
     const newOut = document.getElementById('adminEditOutTime').value;
     const reason = document.getElementById('adminEditReason').value.trim();
-
-    if (!reason) {
-      showToast('Escribe el motivo del ajuste', 'warning');
-      return;
-    }
-
+    if (!reason) { showToast('Escribe el motivo del ajuste', true); return; }
     const idx = records.findIndex((r) => String(r.id) === String(id));
     if (idx === -1) return;
-
     const prevIn = records[idx].inTime;
     const prevOut = records[idx].outTime;
     records[idx].inTime = newIn;
     records[idx].outTime = newOut;
     records[idx].effectiveInTime = getEffectiveEntryTime(newIn);
-    records[idx].editedByAdmin = adminSession.username;
-
     auditLogs.unshift({
       ts: new Date().toISOString(),
       action: 'ADMIN_EDIT_RECORD',
       detail: `${records[idx].empCode || id}: ${prevIn}->${newIn}, ${prevOut}->${newOut} (${reason})`
     });
-
     saveLocal();
-    await syncState();
-    renderAll();
+    await syncState({ pullFirst: false });
     document.getElementById('adminEditReason').value = '';
-    showToast('Marcación actualizada', 'success');
+    setAdminDrawerOpen(false);
   });
 
   document.getElementById('recordsList')?.addEventListener('click', (e) => {
     const editBtn = e.target.closest('.js-edit-rec');
     const delBtn = e.target.closest('.js-del-rec');
-
     if (editBtn) {
       if (!adminSession.logged) {
-        toggleAdminSection(true);
-        showToast('Inicia sesión como administrador para editar', 'warning');
+        setAdminDrawerOpen(true);
+        showToast('Inicia sesión como administrador para editar', true);
         return;
       }
-      toggleAdminSection(true);
+      setAdminDrawerOpen(true);
       const sel = document.getElementById('adminRecordSelect');
-      if (sel) {
-        sel.value = editBtn.dataset.id;
-        sel.dispatchEvent(new Event('change'));
-      }
+      if (sel) { sel.value = editBtn.dataset.id; sel.dispatchEvent(new Event('change')); }
     }
-
     if (delBtn) {
       if (!adminSession.logged) {
-        toggleAdminSection(true);
-        showToast('Inicia sesión como administrador para borrar', 'warning');
+        setAdminDrawerOpen(true);
+        showToast('Inicia sesión como administrador para borrar', true);
         return;
       }
-      const id = delBtn.dataset.id;
-      records = records.filter((r) => String(r.id) !== String(id));
-      auditLogs.unshift({
-        ts: new Date().toISOString(),
-        action: 'ADMIN_DELETE_RECORD',
-        detail: `Registro eliminado: ${id} por ${adminSession.username}`
-      });
+      records = records.filter((r) => String(r.id) !== String(delBtn.dataset.id));
+      auditLogs.unshift({ ts: new Date().toISOString(), action: 'ADMIN_DELETE', detail: `Borró ${delBtn.dataset.id}` });
       saveLocal();
-      syncState();
-      renderAll();
-      showToast('Registro eliminado', 'success');
+      syncState({ pullFirst: false });
     }
   });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   loadLocal();
   bindEvents();
+  updateAdminBadge();
   renderAll();
+  try {
+    await syncState({ pullFirst: true });
+  } catch (_) {}
 });
