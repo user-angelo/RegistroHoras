@@ -25,7 +25,10 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          api-level: '34'
+          build-tools-version: '34.0.0'
 
       - name: Prepare Capacitor and plugins
         run: |
