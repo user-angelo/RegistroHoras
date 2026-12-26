@@ -1,4 +1,4 @@
-name: Build Prueba 1 APK
+name: Build Marcación APK
 
 on:
   push:
@@ -43,7 +43,7 @@ jobs:
           npm install --no-audit --no-fund --legacy-peer-deps "@capacitor/filesystem@${CAP_MAJOR}" "@capacitor/share@${CAP_MAJOR}"
 
           if [ ! -d android ]; then
-            npx cap init "Prueba 1" "com.angelo.registrohoras" --web-dir=www
+            npx cap init "Marcación" "com.angelo.registrohoras" --web-dir=www
             npx cap add android
           fi
 
@@ -71,37 +71,46 @@ jobs:
       - name: Configure Android FileProvider paths
         run: |
           set -e
-          XML_DIR="android/app/src/main/res/xml"
-          mkdir -p "$XML_DIR"
-          cat <<'EOF' > "$XML_DIR/file_paths.xml"
-<?xml version="1.0" encoding="utf-8"?>
-<paths xmlns:android="http://schemas.android.com/apk/res/android">
-  <cache-path name="cache" path="." />
-  <external-cache-path name="external_cache" path="." />
-  <files-path name="files" path="." />
-</paths>
-EOF
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ] && ! grep -q "FILE_PROVIDER_PATHS" "$MANIFEST"; then
-            python3 - <<'PY'
-from pathlib import Path
-p = Path("android/app/src/main/AndroidManifest.xml")
-txt = p.read_text(encoding="utf-8")
-provider = """
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
-"""
-if "</application>" in txt:
-    p.write_text(txt.replace("</application>", provider + "\n    </application>", 1), encoding="utf-8")
-PY
-          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          xml_dir = Path("android/app/src/main/res/xml")
+          xml_dir.mkdir(parents=True, exist_ok=True)
+          (xml_dir / "file_paths.xml").write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<paths xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '  <cache-path name="cache" path="." />\n'
+              '  <external-cache-path name="external_cache" path="." />\n'
+              '  <files-path name="files" path="." />\n'
+              '</paths>\n',
+              encoding="utf-8",
+          )
+
+          strings_path = Path("android/app/src/main/res/values/strings.xml")
+          if strings_path.exists():
+              stxt = strings_path.read_text(encoding="utf-8")
+              stxt = re.sub(r'(<string name="app_name">).*?(</string>)', r'\g<1>Marcación\g<2>', stxt)
+              stxt = re.sub(r'(<string name="title_activity_main">).*?(</string>)', r'\g<1>Marcación\g<2>', stxt)
+              strings_path.write_text(stxt, encoding="utf-8")
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest_path.exists():
+              mtxt = manifest_path.read_text(encoding="utf-8")
+              if "FILE_PROVIDER_PATHS" not in mtxt and "</application>" in mtxt:
+                  provider = (
+                      '\n        <provider\n'
+                      '            android:name="androidx.core.content.FileProvider"\n'
+                      '            android:authorities="${applicationId}.fileprovider"\n'
+                      '            android:exported="false"\n'
+                      '            android:grantUriPermissions="true">\n'
+                      '            <meta-data\n'
+                      '                android:name="android.support.FILE_PROVIDER_PATHS"\n'
+                      '                android:resource="@xml/file_paths" />\n'
+                      '        </provider>\n'
+                  )
+                  manifest_path.write_text(mtxt.replace("</application>", provider + "    </application>", 1), encoding="utf-8")
+          PY
 
       - name: Build Debug APK (with retry)
         working-directory: android
@@ -122,7 +131,6 @@ PY
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Prueba1-APK
+          name: Marcación-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
- 
