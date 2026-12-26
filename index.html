@@ -137,6 +137,59 @@
         <div id="recordsList" class="records-list"></div>
       </div>
     </section>
+    <section id="tab-marcar" class="tab-panel" data-tab="marcar">
+  <div class="card clock-box">
+    <div id="liveClock" class="clock-time">--:--:--</div>
+    <div id="liveDate" class="clock-date"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2>Registro de Entrada y Salida</h2>
+      <span class="pill">F1 / F4</span>
+    </div>
+
+    <div class="field" style="margin-bottom:12px">
+      <span>Código de empleado (obligatorio)</span>
+      <input id="quickEmpCode" type="text" placeholder="Ej: EMP001" />
+    </div>
+
+    <div class="punch-grid">
+      <button id="punchInBtn" type="button" class="btn-success punch-btn">
+        <strong>F1</strong>
+        <span>INGRESO</span>
+      </button>
+      <button id="punchOutBtn" type="button" class="btn-warn punch-btn">
+        <strong>F4</strong>
+        <span>SALIDA</span>
+      </button>
+    </div>
+
+    <p class="muted" style="text-align:center;margin-top:10px;font-size:12px">
+      Puedes marcar solo con el código, o activar la cámara abajo (una de dos).
+    </p>
+
+    <div class="camera-box">
+      <div class="camera-title">Cámara (opcional al marcar)</div>
+      <video id="cameraPreview" class="hidden" playsinline autoplay muted></video>
+      <div id="cameraPlaceholder" class="camera-placeholder">
+        Opcional: activa la cámara si deseas registrar foto.
+      </div>
+      <button id="toggleCameraBtn" type="button" class="btn-primary" style="width:100%">
+        Habilitar cámara
+      </button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2>Marcaciones de hoy</h2>
+      <span id="todayCountBadge" class="pill">0</span>
+    </div>
+    <div id="todayRecordsList" class="records-list"></div>
+  </div>
+</section>
+
 
     <section id="tab-pdf" class="tab-panel" data-tab="pdf">
       <div class="card">
