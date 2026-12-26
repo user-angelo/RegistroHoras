@@ -12,6 +12,7 @@ let stateColumnName = null;
 let records = [];
 let employees = [];
 let auditLogs = [];
+let cameraStream = null;
 let adminSession = { logged: false, username: '', password: '' };
 let activeSchedule = {
   shiftName: 'Turno Base 6h',
@@ -46,6 +47,12 @@ function toHHMM(totalMin) {
 function todayISO() {
   const d = new Date();
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function hideSplash() {
+  const splash = document.getElementById('splashScreen');
+  if (!splash) return;
+  setTimeout(() => splash.classList.add('is-hidden'), 650);
 }
 
 function showToast(message, isError = false) {
@@ -177,15 +184,15 @@ function buildReportHtml() {
     return `<tr><td>${r.date || ''}</td><td>${r.empCode || ''}</td><td>${r.inTime || '--:--'}</td><td>${r.outTime || '--:--'}</td><td>${formatHours(c.totalHours)}</td><td>${formatHours(c.extraHours)}</td></tr>`;
   }).join('');
 
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Reporte Semanal</title>
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Reporte Semanal - Marcación</title>
     <style>body{font-family:system-ui,sans-serif;padding:20px;color:#0f172a}table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:8px;font-size:12px}</style>
-    </head><body><h2>Reporte Semanal — Prueba 1</h2><p>Ref: ${dateRef} | Total: ${formatHours(totalH)} | Extras: ${formatHours(extraH)}</p>
+    </head><body><h2>Reporte Semanal — Marcación</h2><p>Ref: ${dateRef} | Total: ${formatHours(totalH)} | Extras: ${formatHours(extraH)}</p>
     <table><thead><tr><th>Fecha</th><th>Empleado</th><th>F1</th><th>F4</th><th>Horas</th><th>Extra</th></tr></thead><tbody>${trs}</tbody></table></body></html>`;
 }
 
 async function handlePdfAction(mode = 'share') {
   const html = buildReportHtml();
-  const fileName = `reporte-prueba1-${todayISO()}.html`;
+  const fileName = `reporte-marcacion-${todayISO()}.html`;
 
   if (window.Capacitor?.isNativePlatform?.()) {
     try {
@@ -194,7 +201,7 @@ async function handlePdfAction(mode = 'share') {
       const base64 = btoa(unescape(encodeURIComponent(html)));
       const saved = await Filesystem.writeFile({ path: fileName, data: base64, directory: 'CACHE' });
       await Share.share({
-        title: 'Reporte Semanal - Prueba 1',
+        title: 'Reporte Semanal - Marcación',
         text: 'Reporte de asistencia',
         url: saved.uri,
         dialogTitle: mode === 'download' ? 'Guardar reporte' : 'Imprimir o compartir reporte'
@@ -220,6 +227,45 @@ async function handlePdfAction(mode = 'share') {
     else window.print();
   }
   setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+async function toggleCamera() {
+  const video = document.getElementById('cameraPreview');
+  const placeholder = document.getElementById('cameraPlaceholder');
+  const btn = document.getElementById('toggleCameraBtn');
+
+  if (cameraStream) {
+    cameraStream.getTracks().forEach((t) => t.stop());
+    cameraStream = null;
+    video?.classList.add('hidden');
+    placeholder?.classList.remove('hidden');
+    if (btn) btn.textContent = 'Habilitar cámara';
+    return;
+  }
+
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    if (video) {
+      video.srcObject = cameraStream;
+      video.classList.remove('hidden');
+    }
+    placeholder?.classList.add('hidden');
+    if (btn) btn.textContent = 'Desactivar cámara';
+  } catch (err) {
+    showToast(`Cámara no disponible: ${err.message}`, true);
+  }
+}
+
+function renderTodayRecords() {
+  const box = document.getElementById('todayRecordsList');
+  const badge = document.getElementById('todayCountBadge');
+  const today = todayISO();
+  const rows = records.filter((r) => r.date === today);
+  if (badge) badge.textContent = String(rows.length);
+  if (!box) return;
+  box.innerHTML = rows.length
+    ? rows.slice().reverse().map((r) => `<div class="record-card record-top"><strong>${r.empCode}</strong><span class="pill pill-f1">F1 ${r.inTime || '--:--'}</span><span class="pill pill-f4">F4 ${r.outTime || '--:--'}</span></div>`).join('')
+    : '<p class="muted">Sin marcaciones hoy.</p>';
 }
 
 function renderRecords() {
@@ -306,6 +352,7 @@ function renderAll() {
   if (selAdmin && records.length) {
     selAdmin.innerHTML = records.slice().reverse().map((r) => `<option value="${r.id}">${r.date} | ${r.empCode} | ${r.inTime}-${r.outTime}</option>`).join('');
   }
+  renderTodayRecords();
   renderRecords();
   renderEmployees();
   renderWeeklyReport();
@@ -357,6 +404,7 @@ function bindEvents() {
   document.getElementById('closeAdminDrawerBtn')?.addEventListener('click', () => setAdminDrawerOpen(false));
   document.getElementById('hideAdminDrawerBtn')?.addEventListener('click', () => setAdminDrawerOpen(false));
   document.getElementById('syncBtn')?.addEventListener('click', () => syncState({ pullFirst: false }));
+  document.getElementById('toggleCameraBtn')?.addEventListener('click', toggleCamera);
 
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -368,7 +416,8 @@ function bindEvents() {
   });
 
   const punch = async (kind) => {
-    const empCode = (document.getElementById('quickEmpCode')?.value || 'EMP001').trim();
+    const empCode = (document.getElementById('quickEmpCode')?.value || '').trim();
+    if (!empCode) { showToast('Ingresa el código de empleado', true); return; }
     const date = todayISO();
     const now = new Date();
     const hhmm = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
@@ -418,7 +467,7 @@ function bindEvents() {
     const blob = new Blob([JSON.stringify({ records, employees, auditLogs, schedule: activeSchedule }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `respaldo-prueba1-${todayISO()}.json`;
+    a.download = `respaldo-marcacion-${todayISO()}.json`;
     a.click();
   });
 
@@ -531,5 +580,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   updateAdminBadge();
   startClock();
   renderAll();
-  await syncState({ pullFirst: true });
+  try {
+    await syncState({ pullFirst: true });
+  } finally {
+    hideSplash();
+  }
 });
