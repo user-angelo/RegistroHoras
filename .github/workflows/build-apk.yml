@@ -68,12 +68,56 @@ jobs:
           set -e
           npx cap sync android
 
-      - name: Build Debug APK
+      - name: Configure Android FileProvider paths
+        run: |
+          set -e
+          XML_DIR="android/app/src/main/res/xml"
+          mkdir -p "$XML_DIR"
+          cat <<'EOF' > "$XML_DIR/file_paths.xml"
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+  <cache-path name="cache" path="." />
+  <external-cache-path name="external_cache" path="." />
+  <files-path name="files" path="." />
+</paths>
+EOF
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ] && ! grep -q "FILE_PROVIDER_PATHS" "$MANIFEST"; then
+            python3 - <<'PY'
+from pathlib import Path
+p = Path("android/app/src/main/AndroidManifest.xml")
+txt = p.read_text(encoding="utf-8")
+provider = """
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+"""
+if "</application>" in txt:
+    p.write_text(txt.replace("</application>", provider + "\n    </application>", 1), encoding="utf-8")
+PY
+          fi
+
+      - name: Build Debug APK (with retry)
         working-directory: android
         run: |
           set -e
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ATTEMPT=1
+          MAX_ATTEMPTS=3
+          until ./gradlew assembleDebug --no-daemon --stacktrace; do
+            if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
+              exit 1
+            fi
+            echo "Gradle falló en intento ${ATTEMPT}, reintentando en 15s..."
+            ATTEMPT=$((ATTEMPT + 1))
+            sleep 15
+          done
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -81,3 +125,4 @@ jobs:
           name: Prueba1-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+ 
