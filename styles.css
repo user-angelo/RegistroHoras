@@ -29,6 +29,79 @@ body {
 
 .hidden { display: none !important; }
 
+/* Animación de apertura (Splash Screen) */
+.splash-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at top, #172746, var(--bg) 72%);
+  transition: opacity 0.4s ease, visibility 0.4s ease;
+}
+
+.splash-screen.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.splash-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  animation: splashPop 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.splash-logo {
+  width: 68px;
+  height: 68px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+  display: grid;
+  place-items: center;
+  font-size: 30px;
+  font-weight: 800;
+  box-shadow: 0 16px 36px rgba(59, 130, 246, 0.35);
+}
+
+.splash-title { font-size: 22px; font-weight: 800; letter-spacing: 0.3px; }
+.splash-sub { font-size: 13px; color: var(--muted); }
+
+.splash-bar {
+  width: 150px;
+  height: 4px;
+  border-radius: 999px;
+  background: #1e293b;
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.splash-bar span {
+  display: block;
+  width: 45%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  animation: splashSlide 1s ease-in-out infinite;
+}
+
+@keyframes splashPop {
+  from { opacity: 0; transform: translateY(14px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes splashSlide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(320%); }
+}
+
+@keyframes panelFadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 .topbar {
   position: sticky;
   top: 0;
@@ -85,7 +158,10 @@ button {
   align-items: center;
   justify-content: center;
   gap: 6px;
+  transition: transform 0.12s ease, opacity 0.15s ease;
 }
+
+button:active { transform: scale(0.97); }
 
 .btn-admin, .btn-sync { background: #19243b; border-color: var(--border); font-size: 13px; font-weight: 600; }
 .btn-admin.is-active { background: var(--ok-bg); border-color: #22c55e66; color: var(--ok-text); }
@@ -123,22 +199,42 @@ button {
 .sub-title { margin: 16px 0 10px; font-size: 14px; color: var(--muted); }
 .muted { color: var(--muted); margin: 0; font-size: 14px; }
 
-.clock-box {
-  text-align: center;
-  padding: 14px 10px;
-  margin-bottom: 14px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-}
-
+.clock-box { text-align: center; padding: 14px 10px; }
 .clock-time { font-size: 34px; font-weight: 800; letter-spacing: 1px; }
 .clock-date { font-size: 13px; color: var(--muted); margin-top: 4px; }
 
-.punch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.punch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .punch-btn { flex-direction: column; padding: 16px 12px; border-radius: 14px; }
 .punch-btn strong { font-size: 18px; }
-.punch-btn span { font-size: 12px; opacity: 0.9; }
+.punch-btn span { font-size: 12px; opacity: 0.92; }
+
+.camera-box {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px dashed #334155;
+  background: var(--surface-2);
+}
+
+.camera-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+
+.camera-placeholder {
+  min-height: 140px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
+#cameraPreview {
+  width: 100%;
+  max-height: 240px;
+  border-radius: 12px;
+  object-fit: cover;
+  margin-bottom: 12px;
+}
 
 .form-grid, .filters-grid {
   display: grid;
@@ -165,7 +261,12 @@ input, select {
 .msg-text { margin: 10px 0 0; font-size: 13px; color: var(--warn-text); }
 
 .tab-panel { display: none; }
-.tab-panel.is-active { display: block; }
+.tab-panel.is-active {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: panelFadeIn 0.25s ease both;
+}
 
 .records-list { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
 .record-card {
@@ -235,5 +336,5 @@ input, select {
 .toast.is-visible { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 @media (max-width: 560px) {
-  .form-grid, .filters-grid, .punch-grid { grid-template-columns: 1fr; }
+  .form-grid, .filters-grid { grid-template-columns: 1fr; }
 }
