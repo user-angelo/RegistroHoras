@@ -32,8 +32,7 @@
   </header>
 
   <main class="container">
-    <!-- Cajón Admin: oculto al inicio; tras login se oculta y deja el badge de sesión -->
-    <section id="adminSection" class="card admin-drawer hidden">
+    <section id="adminSection" class="card hidden">
       <div id="adminLoginBox">
         <div class="card-header">
           <h2>Acceso Administrador</h2>
@@ -66,22 +65,10 @@
 
         <h3 class="sub-title">Horario y restricción de ingreso</h3>
         <div class="form-grid">
-          <label class="field">
-            <span>Nombre del turno</span>
-            <input id="adminShiftName" type="text" value="Turno Base 6h" />
-          </label>
-          <label class="field">
-            <span>Hora de entrada oficial</span>
-            <input id="adminEntryTime" type="time" value="07:00" />
-          </label>
-          <label class="field">
-            <span>Hora de salida oficial</span>
-            <input id="adminExitTime" type="time" value="13:00" />
-          </label>
-          <label class="field">
-            <span>Tolerancia tardanza (min)</span>
-            <input id="adminToleranceMin" type="number" min="0" value="0" />
-          </label>
+          <label class="field"><span>Turno</span><input id="adminShiftName" type="text" value="Turno Base 6h" /></label>
+          <label class="field"><span>Entrada oficial</span><input id="adminEntryTime" type="time" value="07:00" /></label>
+          <label class="field"><span>Salida oficial</span><input id="adminExitTime" type="time" value="13:00" /></label>
+          <label class="field"><span>Tolerancia (min)</span><input id="adminToleranceMin" type="number" min="0" value="0" /></label>
         </div>
         <label class="checkbox-row">
           <input id="adminClampEarly" type="checkbox" checked />
@@ -91,24 +78,12 @@
           <button id="adminSaveScheduleBtn" type="button" class="btn-primary">Guardar horario en Supabase</button>
         </div>
 
-        <h3 class="sub-title">Editar marcación / hora de ingreso</h3>
+        <h3 class="sub-title">Editar marcación</h3>
         <div class="form-grid">
-          <label class="field field-full">
-            <span>Registro</span>
-            <select id="adminRecordSelect"></select>
-          </label>
-          <label class="field">
-            <span>Entrada</span>
-            <input id="adminEditInTime" type="time" />
-          </label>
-          <label class="field">
-            <span>Salida</span>
-            <input id="adminEditOutTime" type="time" />
-          </label>
-          <label class="field field-full">
-            <span>Motivo del ajuste (obligatorio)</span>
-            <input id="adminEditReason" type="text" placeholder="Ej. Corrección por turno oficial" />
-          </label>
+          <label class="field field-full"><span>Registro</span><select id="adminRecordSelect"></select></label>
+          <label class="field"><span>Entrada</span><input id="adminEditInTime" type="time" /></label>
+          <label class="field"><span>Salida</span><input id="adminEditOutTime" type="time" /></label>
+          <label class="field field-full"><span>Motivo (obligatorio)</span><input id="adminEditReason" type="text" placeholder="Ej. Ajuste por turno" /></label>
         </div>
         <div class="actions-row">
           <button id="adminApplyRecordEditBtn" type="button" class="btn-primary">Aplicar ajuste</button>
@@ -118,34 +93,33 @@
 
     <section id="tab-marcar" class="tab-panel" data-tab="marcar">
       <div class="card">
-        <div class="card-header"><h2>Marcar Asistencia</h2></div>
-        <div class="form-grid">
-          <label class="field">
-            <span>Empleado</span>
-            <input id="quickEmpCode" type="text" value="EMP001" />
-          </label>
-          <label class="field">
-            <span>Fecha</span>
-            <input id="quickDate" type="date" />
-          </label>
-          <label class="field">
-            <span>Entrada (F1)</span>
-            <input id="quickInTime" type="time" value="07:00" />
-          </label>
-          <label class="field">
-            <span>Salida (F4)</span>
-            <input id="quickOutTime" type="time" value="13:00" />
-          </label>
+        <div class="clock-box">
+          <div id="liveClock" class="clock-time">--:--:--</div>
+          <div id="liveDate" class="clock-date"></div>
         </div>
-        <div class="actions-row">
-          <button id="quickSaveBtn" type="button" class="btn-primary">Guardar marcación</button>
+        <div class="field" style="margin-bottom:12px">
+          <span>Código de empleado (obligatorio)</span>
+          <input id="quickEmpCode" type="text" value="EMP001" />
+        </div>
+        <div class="punch-grid">
+          <button id="punchInBtn" type="button" class="btn-success punch-btn"><strong>F1</strong><span>INGRESO</span></button>
+          <button id="punchOutBtn" type="button" class="btn-warn punch-btn"><strong>F4</strong><span>SALIDA</span></button>
         </div>
       </div>
     </section>
 
     <section id="tab-empleados" class="tab-panel" data-tab="empleados">
       <div class="card">
-        <div class="card-header"><h2>Empleados</h2></div>
+        <div class="card-header"><h2>Registrar Empleado</h2></div>
+        <div class="form-grid">
+          <label class="field"><span>Nombre completo</span><input id="empName" type="text" placeholder="Ej: Juan Pérez" /></label>
+          <label class="field"><span>Cargo</span><input id="empRole" type="text" placeholder="Ej: Operario" /></label>
+          <label class="field field-full"><span>Código único</span><input id="empCodeInput" type="text" placeholder="Ej: EMP001" /></label>
+        </div>
+        <div class="actions-row">
+          <button id="saveEmpBtn" type="button" class="btn-primary">Guardar Empleado</button>
+        </div>
+        <h3 class="sub-title">Lista de Empleados</h3>
         <div id="employeesContainer" class="records-list"></div>
       </div>
     </section>
@@ -157,14 +131,8 @@
           <button id="addRecordBtn" type="button" class="btn-primary">+ Nuevo registro</button>
         </div>
         <div class="filters-grid">
-          <label class="field">
-            <span>Fecha</span>
-            <input id="filterDate" type="date" />
-          </label>
-          <label class="field">
-            <span>Empleado</span>
-            <select id="filterEmployee"><option value="ALL">Todos</option></select>
-          </label>
+          <label class="field"><span>Fecha</span><input id="filterDate" type="date" /></label>
+          <label class="field"><span>Empleado</span><select id="filterEmployee"><option value="ALL">Todos</option></select></label>
         </div>
         <div id="recordsList" class="records-list"></div>
       </div>
@@ -172,17 +140,30 @@
 
     <section id="tab-pdf" class="tab-panel" data-tab="pdf">
       <div class="card">
-        <div class="card-header"><h2>Exportar PDF</h2></div>
-        <p class="muted">En web imprime/descarga normal; en el APK abre el menú nativo para guardar o imprimir.</p>
-        <div class="actions-row">
-          <button id="exportPdfBtn" type="button" class="btn-primary">Exportar PDF</button>
+        <div class="card-header"><h2>Reporte Semanal (Lunes a Domingo)</h2></div>
+        <div class="filters-grid">
+          <label class="field"><span>Fecha de la semana</span><input id="reportWeekDate" type="date" /></label>
+          <label class="field"><span>Empleado</span><select id="reportEmployee"><option value="ALL">Todos</option></select></label>
         </div>
+        <div class="actions-row">
+          <button id="downloadPdfBtn" type="button" class="btn-success">Descargar PDF</button>
+          <button id="sharePrintPdfBtn" type="button" class="btn-primary">Imprimir / Compartir</button>
+        </div>
+        <div id="weeklyReportContainer" class="records-list"></div>
       </div>
     </section>
 
     <section id="tab-actividad" class="tab-panel" data-tab="actividad">
       <div class="card">
-        <div class="card-header"><h2>Actividad</h2></div>
+        <div class="card-header"><h2>Respaldo Anti-pérdida</h2></div>
+        <div class="actions-row">
+          <button id="exportJsonBtn" type="button" class="btn-primary">Exportar JSON</button>
+          <label class="btn-secondary" style="cursor:pointer">
+            Restaurar JSON
+            <input id="importJsonInput" type="file" accept="application/json" class="hidden" />
+          </label>
+        </div>
+        <h3 class="sub-title">Auditoría de Actividad</h3>
         <div id="auditList" class="records-list"></div>
       </div>
     </section>
@@ -215,3 +196,4 @@
   <script src="app.js"></script>
 </body>
 </html>
+ 
