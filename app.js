@@ -13,6 +13,7 @@ let employees = [];
 let auditLogs = [];
 let cameraStream = null;
 let splashDismissed = false;
+let draftEmpPhoto = '';
 let adminSession = { logged: false, username: '', password: '' };
 let activeSchedule = {
   shiftName: 'Turno Base 6h',
@@ -274,16 +275,7 @@ function buildWeeklyGroups() {
       const dayRows = days.map((d) => {
         const dayRecs = records.filter((r) => r.empCode === code && r.date === d.date);
         if (!dayRecs.length) {
-          return {
-            ...d,
-            inTime: '-',
-            outTime: '-',
-            hoursText: 'Día Libre',
-            extraText: '-',
-            isFree: true,
-            totalHours: 0,
-            extraHours: 0
-          };
+          return { ...d, inTime: '-', outTime: '-', hoursText: 'Día Libre', extraText: '-', isFree: true, totalHours: 0, extraHours: 0 };
         }
         const firstIn = dayRecs[0].inTime || '-';
         const lastOut = dayRecs[dayRecs.length - 1].outTime || '-';
@@ -361,7 +353,6 @@ function generateWeeklyPdfDoc() {
     doc.text(`Total: ${formatHours(g.totalH)}`, pageW - 215, y + 5);
     doc.setTextColor(91, 33, 182);
     doc.text(`Extras: ${formatHours(g.extraH)}`, pageW - 122, y + 5);
-
     y += 28;
 
     doc.setFillColor(226, 232, 240);
@@ -404,7 +395,6 @@ function generateWeeklyPdfDoc() {
       }
       y += 22;
     });
-
     y += 18;
   }
 
@@ -415,25 +405,19 @@ function generateWeeklyPdfDoc() {
     doc.setTextColor(148, 163, 184);
     doc.text(`Generado por Marcación  •  Página ${p} de ${totalPages}`, 36, doc.internal.pageSize.getHeight() - 24);
   }
-
   return doc;
 }
 
 async function handlePdfAction(mode = 'share') {
   const fileName = `reporte-marcacion-${todayISO()}.pdf`;
   const doc = generateWeeklyPdfDoc();
-
-  if (!doc) {
-    window.print();
-    return;
-  }
+  if (!doc) { window.print(); return; }
 
   if (window.Capacitor?.isNativePlatform?.()) {
     try {
       const { Filesystem, Share } = window.Capacitor.Plugins || {};
       if (!Filesystem || !Share) throw new Error('Plugins nativos no disponibles');
-      const dataUri = doc.output('datauristring');
-      const base64 = dataUri.split(',')[1] || '';
+      const base64 = (doc.output('datauristring').split(',')[1]) || '';
 
       if (mode === 'download') {
         try {
@@ -444,25 +428,13 @@ async function handlePdfAction(mode = 'share') {
             recursive: true
           });
           showToast('PDF guardado en Descargas/Marcación', false);
-          try {
-            await Share.share({
-              title: 'Reporte Semanal - Marcación',
-              text: 'Reporte semanal en PDF guardado',
-              url: savedExt.uri,
-              dialogTitle: 'Abrir o compartir PDF'
-            });
-          } catch (_) {}
+          try { await Share.share({ title: 'Reporte Semanal - Marcación', url: savedExt.uri }); } catch (_) {}
           return;
         } catch (_) {}
       }
 
       const savedCache = await Filesystem.writeFile({ path: fileName, data: base64, directory: 'CACHE' });
-      await Share.share({
-        title: 'Reporte Semanal - Marcación',
-        text: 'Reporte semanal en PDF',
-        url: savedCache.uri,
-        dialogTitle: mode === 'download' ? 'Guardar PDF' : 'Imprimir o compartir PDF'
-      });
+      await Share.share({ title: 'Reporte Semanal - Marcación', url: savedCache.uri });
       showToast('PDF listo para guardar o compartir', false);
       return;
     } catch (err) {
@@ -470,21 +442,13 @@ async function handlePdfAction(mode = 'share') {
     }
   }
 
-  if (mode === 'download') {
-    doc.save(fileName);
-    showToast('PDF descargado', false);
-    return;
-  }
+  if (mode === 'download') { doc.save(fileName); showToast('PDF descargado', false); return; }
 
   const blob = doc.output('blob');
   const file = new File([blob], fileName, { type: 'application/pdf' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ title: 'Reporte Semanal - Marcación', files: [file] });
-      return;
-    } catch (_) {}
+    try { await navigator.share({ title: 'Reporte Semanal - Marcación', files: [file] }); return; } catch (_) {}
   }
-
   const url = URL.createObjectURL(blob);
   const win = window.open(url, '_blank');
   if (win) win.onload = () => win.print();
@@ -502,28 +466,38 @@ async function toggleCamera() {
     cameraStream = null;
     video?.classList.add('hidden');
     placeholder?.classList.remove('hidden');
-    if (btn) btn.textContent = 'Habilitar cámara';
+    if (btn) btn.lastChild.textContent = ' Habilitar cámara';
     return;
   }
 
   try {
     cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-    if (video) {
-      video.srcObject = cameraStream;
-      video.classList.remove('hidden');
-    }
+    if (video) { video.srcObject = cameraStream; video.classList.remove('hidden'); }
     placeholder?.classList.add('hidden');
-    if (btn) btn.textContent = 'Desactivar cámara';
+    if (btn) btn.lastChild.textContent = ' Desactivar cámara';
   } catch (err) {
     showToast(`Cámara no disponible: ${err.message}`, true);
+  }
+}
+
+function setDraftPhoto(dataUrl) {
+  draftEmpPhoto = dataUrl || '';
+  const img = document.getElementById('empPhotoPreview');
+  const ph = document.getElementById('empPhotoPlaceholder');
+  if (draftEmpPhoto && img) {
+    img.src = draftEmpPhoto;
+    img.classList.remove('hidden');
+    ph?.classList.add('hidden');
+  } else {
+    img?.classList.add('hidden');
+    ph?.classList.remove('hidden');
   }
 }
 
 function renderTodayRecords() {
   const box = document.getElementById('todayRecordsList');
   const badge = document.getElementById('todayCountBadge');
-  const today = todayISO();
-  const rows = records.filter((r) => r.date === today);
+  const rows = records.filter((r) => r.date === todayISO());
   if (badge) badge.textContent = String(rows.length);
   if (!box) return;
   box.innerHTML = rows.length
@@ -537,11 +511,7 @@ function renderRecords() {
   const fDate = document.getElementById('filterDate')?.value || '';
   const fEmp = document.getElementById('filterEmployee')?.value || 'ALL';
   const rows = records.filter((r) => (!fDate || r.date === fDate) && (fEmp === 'ALL' || r.empCode === fEmp));
-
-  if (!rows.length) {
-    list.innerHTML = '<p class="muted">No hay registros para mostrar.</p>';
-    return;
-  }
+  if (!rows.length) { list.innerHTML = '<p class="muted">No hay registros para mostrar.</p>'; return; }
 
   list.innerHTML = rows.slice().reverse().map((r) => {
     const c = calcHours(r.inTime, r.outTime);
@@ -566,11 +536,7 @@ function renderWeeklyReport() {
   const box = document.getElementById('weeklyReportContainer');
   if (!box) return;
   const { groups } = buildWeeklyGroups();
-
-  if (!groups.length) {
-    box.innerHTML = '<p class="muted">Sin registros para el reporte semanal.</p>';
-    return;
-  }
+  if (!groups.length) { box.innerHTML = '<p class="muted">Sin registros para el reporte semanal.</p>'; return; }
 
   box.innerHTML = groups.map((g) => `
     <div class="record-card">
@@ -603,17 +569,41 @@ function renderWeeklyReport() {
 
 function renderEmployees() {
   const box = document.getElementById('employeesContainer');
+  const badge = document.getElementById('empCountBadge');
+  if (badge) badge.textContent = String(employees.length);
   if (!box) return;
   box.innerHTML = employees.length
-    ? employees.map((e, i) => `<div class="record-card record-top"><div><strong>${e.name}</strong><div class="muted">${e.role || ''} • ${e.code}</div></div><button type="button" class="btn-danger js-del-emp" data-i="${i}">Eliminar</button></div>`).join('')
+    ? employees.map((e, i) => `
+        <div class="record-card record-top">
+          <div style="display:flex;align-items:center;gap:10px">
+            ${e.photo ? `<img src="${e.photo}" class="emp-avatar" alt="${e.name}" />` : `<div class="brand-badge">${(e.name || 'E')[0]}</div>`}
+            <div><strong>${e.name}</strong><div class="muted">${e.role || ''} • ${e.code}</div></div>
+          </div>
+          <button type="button" class="btn-danger js-del-emp" data-i="${i}">Eliminar</button>
+        </div>`).join('')
     : '<p class="muted">Sin empleados registrados.</p>';
 }
 
 function renderAudit() {
   const box = document.getElementById('auditList');
+  const badge = document.getElementById('auditCountBadge');
+  if (badge) badge.textContent = String(auditLogs.length);
   if (!box) return;
   box.innerHTML = auditLogs.length
-    ? auditLogs.slice(0, 25).map((a) => `<div class="record-card"><small>${a.ts}</small><div>${a.detail || a.action}</div></div>`).join('')
+    ? auditLogs.slice(0, 30).map((a) => {
+        const rawAct = String(a.action || 'EVENTO').toUpperCase();
+        const tag = rawAct.includes('EDIT') ? 'EDICION' : (rawAct === 'IN' || rawAct === 'OUT' ? 'MARCACION' : rawAct);
+        const cls = tag === 'EDICION' ? 'pill-f4' : 'pill-info';
+        const timeStr = String(a.ts || '').replace('T', ' ').slice(0, 19);
+        return `
+          <div class="record-card">
+            <div class="record-top" style="margin-bottom:6px">
+              <span class="pill ${cls}">${tag}</span>
+              <small class="muted">${timeStr}</small>
+            </div>
+            <div>${a.detail || a.action}</div>
+          </div>`;
+      }).join('')
     : '<p class="muted">Sin movimientos registrados.</p>';
 }
 
@@ -684,6 +674,39 @@ function bindEvents() {
   document.getElementById('syncBtn')?.addEventListener('click', () => syncState({ pullFirst: false }));
   document.getElementById('toggleCameraBtn')?.addEventListener('click', toggleCamera);
 
+  document.getElementById('autoGenCodeBtn')?.addEventListener('click', () => {
+    const nextNum = String(employees.length + 1).padStart(3, '0');
+    const inp = document.getElementById('empCodeInput');
+    if (inp) inp.value = `EMP${nextNum}`;
+  });
+
+  document.getElementById('empPhotoInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setDraftPhoto(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  });
+
+  document.getElementById('empPhotoCameraBtn')?.addEventListener('click', async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+      const video = document.createElement('video');
+      video.srcObject = stream;
+      video.playsInline = true;
+      await video.play();
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 240;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      stream.getTracks().forEach((t) => t.stop());
+      setDraftPhoto(canvas.toDataURL('image/jpeg', 0.72));
+      showToast('Foto capturada', false);
+    } catch (err) {
+      showToast(`Cámara no disponible: ${err.message}`, true);
+    }
+  });
+
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = btn.dataset.target;
@@ -720,7 +743,11 @@ function bindEvents() {
     const role = document.getElementById('empRole')?.value.trim();
     const code = document.getElementById('empCodeInput')?.value.trim();
     if (!name || !code) { showToast('Completa nombre y código', true); return; }
-    employees.push({ name, role, code });
+    employees.push({ name, role, code, photo: draftEmpPhoto });
+    setDraftPhoto('');
+    document.getElementById('empName').value = '';
+    document.getElementById('empRole').value = '';
+    document.getElementById('empCodeInput').value = '';
     saveLocal();
     renderAll();
     await syncState({ pullFirst: false });
