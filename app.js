@@ -1,5 +1,5 @@
 const SUPABASE_URL = 'https://vgyhkvtzytfluulartkq.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_ttJE3tgF67fuBlmBIwzA7Q_ROF8AD0o'; // Conserva tu anon key actual
+const SUPABASE_ANON_KEY = 'sb_publishable_ttJE3tgF67fuBlmBIwzA7Q_ROF8AD0o';
 const SYNC_ROOM_KEY = 'RegistroHoras-Prueba1';
 const JORNADA_BASE_HORAS = 6;
 
@@ -131,6 +131,11 @@ function formatHours(hDec) {
   return `${Math.floor(mins / 60)}h ${pad2(mins % 60)}m`;
 }
 
+function formatExtraBadge(hDec) {
+  const mins = Math.round(hDec * 60);
+  return `+${Math.floor(mins / 60)}h ${pad2(mins % 60)}m`;
+}
+
 function loadLocal() {
   try {
     records = JSON.parse(localStorage.getItem(KEY_RECORDS) || '[]');
@@ -163,12 +168,7 @@ function extractStateObject(row) {
     return true;
   });
 
-  return {
-    records: parsedRecords,
-    employees: parsedEmployees,
-    auditLogs: parsedLogs,
-    schedule
-  };
+  return { records: parsedRecords, employees: parsedEmployees, auditLogs: parsedLogs, schedule };
 }
 
 async function pullFromSupabase() {
@@ -189,11 +189,7 @@ async function pullFromSupabase() {
 
 async function pushToSupabase() {
   const updatedAt = new Date().toISOString();
-  const logsWithSchedule = [
-    { __schedule: activeSchedule, ts: updatedAt },
-    ...auditLogs.slice(0, 100)
-  ];
-
+  const logsWithSchedule = [{ __schedule: activeSchedule, ts: updatedAt }, ...auditLogs.slice(0, 100)];
   const rowPayload = {
     room_key: SYNC_ROOM_KEY,
     employees: Array.isArray(employees) ? employees : [],
@@ -202,27 +198,18 @@ async function pushToSupabase() {
     updated_at: updatedAt
   };
 
-  const postRes = await fetchWithTimeout(
-    `${SUPABASE_URL}/rest/v1/prueba1_state?on_conflict=room_key`,
-    {
-      method: 'POST',
-      headers: {
-        ...supabaseHeaders(),
-        Prefer: 'resolution=merge-duplicates,return=minimal'
-      },
-      body: JSON.stringify([rowPayload])
-    }
-  );
+  const postRes = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/prueba1_state?on_conflict=room_key`, {
+    method: 'POST',
+    headers: { ...supabaseHeaders(), Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify([rowPayload])
+  });
   if (postRes.ok) return;
 
   const patchRes = await fetchWithTimeout(
     `${SUPABASE_URL}/rest/v1/prueba1_state?room_key=eq.${encodeURIComponent(SYNC_ROOM_KEY)}`,
     {
       method: 'PATCH',
-      headers: {
-        ...supabaseHeaders(),
-        Prefer: 'return=minimal'
-      },
+      headers: { ...supabaseHeaders(), Prefer: 'return=minimal' },
       body: JSON.stringify({
         employees: rowPayload.employees,
         records: rowPayload.records,
@@ -287,7 +274,16 @@ function buildWeeklyGroups() {
       const dayRows = days.map((d) => {
         const dayRecs = records.filter((r) => r.empCode === code && r.date === d.date);
         if (!dayRecs.length) {
-          return { ...d, inTime: '-', outTime: '-', hoursText: 'Día Libre', isFree: true, totalHours: 0, extraHours: 0 };
+          return {
+            ...d,
+            inTime: '-',
+            outTime: '-',
+            hoursText: 'Día Libre',
+            extraText: '-',
+            isFree: true,
+            totalHours: 0,
+            extraHours: 0
+          };
         }
         const firstIn = dayRecs[0].inTime || '-';
         const lastOut = dayRecs[dayRecs.length - 1].outTime || '-';
@@ -305,6 +301,7 @@ function buildWeeklyGroups() {
           inTime: firstIn,
           outTime: lastOut,
           hoursText: formatHours(dayTotal),
+          extraText: formatExtraBadge(dayExtra),
           isFree: false,
           totalHours: dayTotal,
           extraHours: dayExtra
@@ -322,49 +319,101 @@ function generateWeeklyPdfDoc() {
 
   const { dateRef, days, groups } = buildWeeklyGroups();
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
-  let y = 48;
+  const pageW = doc.internal.pageSize.getWidth();
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.text('Reporte Semanal — Marcación', 40, y);
+  const drawHeader = () => {
+    doc.setFillColor(15, 23, 42);
+    doc.rect(0, 0, pageW, 84, 'F');
+    doc.setFillColor(59, 130, 246);
+    doc.roundedRect(36, 22, 40, 40, 8, 8, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(18);
+    doc.text('M', 50, 48);
 
-  y += 18;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.text(`Semana: ${days[0].date} al ${days[6].date}  |  Ref: ${dateRef}  |  Base: ${JORNADA_BASE_HORAS}h`, 40, y);
-  y += 22;
+    doc.setFontSize(16);
+    doc.text('Marcación — Reporte Semanal', 88, 41);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(191, 219, 254);
+    doc.text(`Semana ${days[0].date} al ${days[6].date}  •  Ref: ${dateRef}  •  Jornada base: ${JORNADA_BASE_HORAS}h`, 88, 59);
+  };
+
+  drawHeader();
+  let y = 108;
 
   for (const g of groups) {
-    if (y > 680) {
+    if (y > 620) {
       doc.addPage();
-      y = 48;
+      drawHeader();
+      y = 108;
     }
 
+    doc.setFillColor(241, 245, 249);
+    doc.roundedRect(36, y - 14, pageW - 72, 30, 6, 6, 'F');
+    doc.setTextColor(15, 23, 42);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
-    doc.text(`${g.label}   |   Total: ${formatHours(g.totalH)}   |   Extras: ${formatHours(g.extraH)}`, 40, y);
-    y += 16;
+    doc.setFontSize(11.5);
+    doc.text(g.label, 48, y + 5);
 
-    doc.setFontSize(10);
-    doc.text('Día', 40, y);
-    doc.text('Fecha', 150, y);
-    doc.text('F1', 260, y);
-    doc.text('F4', 330, y);
-    doc.text('Horas', 420, y);
-    y += 10;
-    doc.line(40, y, 555, y);
+    doc.setFontSize(9.5);
+    doc.setTextColor(22, 101, 52);
+    doc.text(`Total: ${formatHours(g.totalH)}`, pageW - 215, y + 5);
+    doc.setTextColor(91, 33, 182);
+    doc.text(`Extras: ${formatHours(g.extraH)}`, pageW - 122, y + 5);
+
+    y += 28;
+
+    doc.setFillColor(226, 232, 240);
+    doc.rect(36, y - 12, pageW - 72, 20, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(51, 65, 85);
+    doc.text('DÍA', 46, y + 1);
+    doc.text('FECHA', 135, y + 1);
+    doc.text('F1', 235, y + 1);
+    doc.text('F4', 295, y + 1);
+    doc.text('HORAS', 375, y + 1);
+    doc.text('EXTRAS (>6H)', 455, y + 1);
     y += 14;
 
     doc.setFont('helvetica', 'normal');
-    for (const row of g.dayRows) {
-      doc.text(row.label, 40, y);
-      doc.text(row.date, 150, y);
-      doc.text(row.inTime, 260, y);
-      doc.text(row.outTime, 330, y);
-      doc.text(row.hoursText, 420, y);
-      y += 16;
-    }
-    y += 14;
+    g.dayRows.forEach((row, idx) => {
+      if (idx % 2 === 1) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(36, y - 10, pageW - 72, 21, 'F');
+      }
+      doc.setTextColor(15, 23, 42);
+      doc.text(row.label, 46, y + 3);
+      doc.setTextColor(100, 116, 139);
+      doc.text(row.date, 135, y + 3);
+      doc.setTextColor(15, 23, 42);
+      doc.text(row.inTime, 235, y + 3);
+      doc.text(row.outTime, 295, y + 3);
+
+      if (row.isFree) {
+        doc.setTextColor(180, 83, 9);
+        doc.text('Día Libre', 375, y + 3);
+        doc.setTextColor(148, 163, 184);
+        doc.text('-', 455, y + 3);
+      } else {
+        doc.setTextColor(21, 128, 61);
+        doc.text(row.hoursText, 375, y + 3);
+        doc.setTextColor(109, 40, 217);
+        doc.text(row.extraText, 455, y + 3);
+      }
+      y += 22;
+    });
+
+    y += 18;
+  }
+
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setFontSize(8.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text(`Generado por Marcación  •  Página ${p} de ${totalPages}`, 36, doc.internal.pageSize.getHeight() - 24);
   }
 
   return doc;
@@ -404,16 +453,10 @@ async function handlePdfAction(mode = 'share') {
             });
           } catch (_) {}
           return;
-        } catch (_) {
-          // Respaldo si Android restringe EXTERNAL directo
-        }
+        } catch (_) {}
       }
 
-      const savedCache = await Filesystem.writeFile({
-        path: fileName,
-        data: base64,
-        directory: 'CACHE'
-      });
+      const savedCache = await Filesystem.writeFile({ path: fileName, data: base64, directory: 'CACHE' });
       await Share.share({
         title: 'Reporte Semanal - Marcación',
         text: 'Reporte semanal en PDF',
@@ -538,19 +581,22 @@ function renderWeeklyReport() {
           <span class="pill pill-extra">Extras: ${formatHours(g.extraH)}</span>
         </div>
       </div>
-      <table class="report-table">
-        <thead><tr><th>DÍA</th><th>F1</th><th>F4</th><th>HORAS</th></tr></thead>
-        <tbody>
-          ${g.dayRows.map((row) => `
-            <tr>
-              <td><strong>${row.label}</strong><div class="muted" style="font-size:11px">${row.date}</div></td>
-              <td>${row.inTime}</td>
-              <td>${row.outTime}</td>
-              <td><span class="pill ${row.isFree ? 'pill-f4' : 'pill-f1'}">${row.hoursText}</span></td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
+      <div style="overflow-x:auto">
+        <table class="report-table">
+          <thead><tr><th>DÍA</th><th>F1</th><th>F4</th><th>HORAS</th><th>EXTRAS (&gt;6H)</th></tr></thead>
+          <tbody>
+            ${g.dayRows.map((row) => `
+              <tr>
+                <td><strong>${row.label}</strong><div class="muted" style="font-size:11px">${row.date}</div></td>
+                <td>${row.inTime}</td>
+                <td>${row.outTime}</td>
+                <td><span class="pill ${row.isFree ? 'pill-f4' : 'pill-f1'}">${row.hoursText}</span></td>
+                <td>${row.isFree ? '<span class="muted">-</span>' : `<span class="pill pill-extra">${row.extraText}</span>`}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
     </div>
   `).join('');
 }
