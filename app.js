@@ -8,7 +8,6 @@ const KEY_EMPLOYEES = 'p1_employees_v1';
 const KEY_LOGS = 'p1_logs_v1';
 const KEY_SCHEDULE = 'p1_schedule_v1';
 
-let stateColumnName = null;
 let records = [];
 let employees = [];
 let auditLogs = [];
@@ -124,13 +123,25 @@ function saveLocal() {
 
 function extractStateObject(row) {
   if (!row || typeof row !== 'object') return null;
-  for (const key of ['state_json', 'payload', 'data', 'state']) {
-    if (row[key] && typeof row[key] === 'object') {
-      stateColumnName = key;
-      return row[key];
+  const parsedRecords = Array.isArray(row.records) ? row.records : [];
+  const parsedEmployees = Array.isArray(row.employees) ? row.employees : [];
+  const rawLogs = Array.isArray(row.audit_logs) ? row.audit_logs : [];
+
+  let schedule = null;
+  const parsedLogs = rawLogs.filter((entry) => {
+    if (entry && typeof entry === 'object' && entry.__schedule) {
+      schedule = entry.__schedule;
+      return false;
     }
-  }
-  return null;
+    return true;
+  });
+
+  return {
+    records: parsedRecords,
+    employees: parsedEmployees,
+    auditLogs: parsedLogs,
+    schedule
+  };
 }
 
 async function pullFromSupabase() {
@@ -141,53 +152,65 @@ async function pullFromSupabase() {
   const row = Array.isArray(rows) ? rows[0] : null;
   const parsed = extractStateObject(row);
   if (!parsed) return false;
-  if (Array.isArray(parsed.records)) records = parsed.records;
-  if (Array.isArray(parsed.employees)) employees = parsed.employees;
-  if (Array.isArray(parsed.auditLogs)) auditLogs = parsed.auditLogs;
+  records = parsed.records;
+  employees = parsed.employees;
+  auditLogs = parsed.auditLogs;
   if (parsed.schedule?.entryTime) activeSchedule = { ...activeSchedule, ...parsed.schedule };
   saveLocal();
   return true;
 }
 
 async function pushToSupabase() {
-  const candidates = stateColumnName ? [stateColumnName] : ['state_json', 'payload', 'data', 'state'];
-  const stateObj = { records, employees, auditLogs, schedule: activeSchedule };
   const updatedAt = new Date().toISOString();
-  let lastError = 'HTTP 400';
+  const logsWithSchedule = [
+    { __schedule: activeSchedule, ts: updatedAt },
+    ...auditLogs.slice(0, 100)
+  ];
 
-  for (const col of candidates) {
-    const payload = { room_key: SYNC_ROOM_KEY, [col]: stateObj, updated_at: updatedAt };
+  const rowPayload = {
+    room_key: SYNC_ROOM_KEY,
+    employees: Array.isArray(employees) ? employees : [],
+    records: Array.isArray(records) ? records : [],
+    audit_logs: logsWithSchedule,
+    updated_at: updatedAt
+  };
 
-    const postRes = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/prueba1_state?on_conflict=room_key`, {
+  const postRes = await fetchWithTimeout(
+    `${SUPABASE_URL}/rest/v1/prueba1_state?on_conflict=room_key`,
+    {
       method: 'POST',
-      headers: { ...supabaseHeaders(), Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify([payload])
-    });
-    if (postRes.ok) {
-      stateColumnName = col;
-      return;
+      headers: {
+        ...supabaseHeaders(),
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify([rowPayload])
     }
+  );
+  if (postRes.ok) return;
 
-    let postDetail = '';
-    try { postDetail = await postRes.text(); } catch (_) {}
-    if (postDetail) lastError = `HTTP ${postRes.status}`;
-
-    const patchRes = await fetchWithTimeout(
-      `${SUPABASE_URL}/rest/v1/prueba1_state?room_key=eq.${encodeURIComponent(SYNC_ROOM_KEY)}`,
-      {
-        method: 'PATCH',
-        headers: { ...supabaseHeaders(), Prefer: 'return=minimal' },
-        body: JSON.stringify({ [col]: stateObj, updated_at: updatedAt })
-      }
-    );
-    if (patchRes.ok) {
-      stateColumnName = col;
-      return;
+  const patchRes = await fetchWithTimeout(
+    `${SUPABASE_URL}/rest/v1/prueba1_state?room_key=eq.${encodeURIComponent(SYNC_ROOM_KEY)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        ...supabaseHeaders(),
+        Prefer: 'return=minimal'
+      },
+      body: JSON.stringify({
+        employees: rowPayload.employees,
+        records: rowPayload.records,
+        audit_logs: rowPayload.audit_logs,
+        updated_at: updatedAt
+      })
     }
-    lastError = `HTTP ${patchRes.status}`;
-  }
+  );
+  if (patchRes.ok) return;
 
-  throw new Error(lastError);
+  let detail = '';
+  try {
+    detail = await patchRes.text();
+  } catch (_) {}
+  throw new Error(`HTTP ${patchRes.status}${detail ? `: ${detail.slice(0, 90)}` : ''}`);
 }
 
 async function syncState({ pullFirst = false } = {}) {
