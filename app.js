@@ -49,6 +49,33 @@ function todayISO() {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
+function parseISODate(iso) {
+  const [y, m, d] = String(iso || todayISO()).split('-').map(Number);
+  return new Date(y || 2026, (m || 1) - 1, d || 1);
+}
+
+function toISO(dateObj) {
+  return `${dateObj.getFullYear()}-${pad2(dateObj.getMonth() + 1)}-${pad2(dateObj.getDate())}`;
+}
+
+function getWeekDays(refISO) {
+  const base = parseISODate(refISO);
+  const day = base.getDay();
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diffToMonday);
+  const labels = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+
+  return labels.map((label, idx) => {
+    const dt = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + idx);
+    return { label, date: toISO(dt) };
+  });
+}
+
+function getEmployeeLabel(code) {
+  const found = employees.find((e) => String(e.code).toUpperCase() === String(code).toUpperCase());
+  return found?.name ? `${found.name} (${code})` : code || 'EMP001';
+}
+
 function hideSplash(delayMs = 450) {
   if (splashDismissed) return;
   const splash = document.getElementById('splashScreen');
@@ -207,9 +234,7 @@ async function pushToSupabase() {
   if (patchRes.ok) return;
 
   let detail = '';
-  try {
-    detail = await patchRes.text();
-  } catch (_) {}
+  try { detail = await patchRes.text(); } catch (_) {}
   throw new Error(`HTTP ${patchRes.status}${detail ? `: ${detail.slice(0, 90)}` : ''}`);
 }
 
@@ -237,61 +262,191 @@ async function syncState({ pullFirst = false } = {}) {
   }
 }
 
-function buildReportHtml() {
+function buildWeeklyGroups() {
   const dateRef = document.getElementById('reportWeekDate')?.value || todayISO();
   const empFilter = document.getElementById('reportEmployee')?.value || 'ALL';
-  const rows = records.filter((r) => empFilter === 'ALL' || r.empCode === empFilter);
-  const totalH = rows.reduce((acc, r) => acc + calcHours(r.inTime, r.outTime).totalHours, 0);
-  const extraH = rows.reduce((acc, r) => acc + calcHours(r.inTime, r.outTime).extraHours, 0);
+  const days = getWeekDays(dateRef);
+  const weekDates = new Set(days.map((d) => d.date));
 
-  const trs = rows.map((r) => {
-    const c = calcHours(r.inTime, r.outTime);
-    return `<tr><td>${r.date || ''}</td><td>${r.empCode || ''}</td><td>${r.inTime || '--:--'}</td><td>${r.outTime || '--:--'}</td><td>${formatHours(c.totalHours)}</td><td>${formatHours(c.extraHours)}</td></tr>`;
-  }).join('');
+  const codes = Array.from(
+    new Set([
+      ...(empFilter === 'ALL' ? employees.map((e) => e.code) : [empFilter]),
+      ...records
+        .filter((r) => weekDates.has(r.date) && (empFilter === 'ALL' || r.empCode === empFilter))
+        .map((r) => r.empCode)
+    ].filter(Boolean))
+  );
 
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Reporte Semanal - Marcación</title>
-    <style>body{font-family:system-ui,sans-serif;padding:20px;color:#0f172a}table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:8px;font-size:12px}</style>
-    </head><body><h2>Reporte Semanal — Marcación</h2><p>Ref: ${dateRef} | Total: ${formatHours(totalH)} | Extras: ${formatHours(extraH)}</p>
-    <table><thead><tr><th>Fecha</th><th>Empleado</th><th>F1</th><th>F4</th><th>Horas</th><th>Extra</th></tr></thead><tbody>${trs}</tbody></table></body></html>`;
+  return {
+    dateRef,
+    days,
+    groups: codes.map((code) => {
+      let totalH = 0;
+      let extraH = 0;
+
+      const dayRows = days.map((d) => {
+        const dayRecs = records.filter((r) => r.empCode === code && r.date === d.date);
+        if (!dayRecs.length) {
+          return { ...d, inTime: '-', outTime: '-', hoursText: 'Día Libre', isFree: true, totalHours: 0, extraHours: 0 };
+        }
+        const firstIn = dayRecs[0].inTime || '-';
+        const lastOut = dayRecs[dayRecs.length - 1].outTime || '-';
+        let dayTotal = 0;
+        let dayExtra = 0;
+        for (const r of dayRecs) {
+          const c = calcHours(r.inTime, r.outTime);
+          dayTotal += c.totalHours;
+          dayExtra += c.extraHours;
+        }
+        totalH += dayTotal;
+        extraH += dayExtra;
+        return {
+          ...d,
+          inTime: firstIn,
+          outTime: lastOut,
+          hoursText: formatHours(dayTotal),
+          isFree: false,
+          totalHours: dayTotal,
+          extraHours: dayExtra
+        };
+      });
+
+      return { code, label: getEmployeeLabel(code), totalH, extraH, dayRows };
+    })
+  };
+}
+
+function generateWeeklyPdfDoc() {
+  const jsPDF = window.jspdf?.jsPDF;
+  if (!jsPDF) return null;
+
+  const { dateRef, days, groups } = buildWeeklyGroups();
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  let y = 48;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.text('Reporte Semanal — Marcación', 40, y);
+
+  y += 18;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.text(`Semana: ${days[0].date} al ${days[6].date}  |  Ref: ${dateRef}  |  Base: ${JORNADA_BASE_HORAS}h`, 40, y);
+  y += 22;
+
+  for (const g of groups) {
+    if (y > 680) {
+      doc.addPage();
+      y = 48;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.text(`${g.label}   |   Total: ${formatHours(g.totalH)}   |   Extras: ${formatHours(g.extraH)}`, 40, y);
+    y += 16;
+
+    doc.setFontSize(10);
+    doc.text('Día', 40, y);
+    doc.text('Fecha', 150, y);
+    doc.text('F1', 260, y);
+    doc.text('F4', 330, y);
+    doc.text('Horas', 420, y);
+    y += 10;
+    doc.line(40, y, 555, y);
+    y += 14;
+
+    doc.setFont('helvetica', 'normal');
+    for (const row of g.dayRows) {
+      doc.text(row.label, 40, y);
+      doc.text(row.date, 150, y);
+      doc.text(row.inTime, 260, y);
+      doc.text(row.outTime, 330, y);
+      doc.text(row.hoursText, 420, y);
+      y += 16;
+    }
+    y += 14;
+  }
+
+  return doc;
 }
 
 async function handlePdfAction(mode = 'share') {
-  const html = buildReportHtml();
-  const fileName = `reporte-marcacion-${todayISO()}.html`;
+  const fileName = `reporte-marcacion-${todayISO()}.pdf`;
+  const doc = generateWeeklyPdfDoc();
+
+  if (!doc) {
+    window.print();
+    return;
+  }
 
   if (window.Capacitor?.isNativePlatform?.()) {
     try {
       const { Filesystem, Share } = window.Capacitor.Plugins || {};
       if (!Filesystem || !Share) throw new Error('Plugins nativos no disponibles');
-      const base64 = btoa(unescape(encodeURIComponent(html)));
-      const saved = await Filesystem.writeFile({ path: fileName, data: base64, directory: 'CACHE' });
+      const dataUri = doc.output('datauristring');
+      const base64 = dataUri.split(',')[1] || '';
+
+      if (mode === 'download') {
+        try {
+          const savedExt = await Filesystem.writeFile({
+            path: `Download/Marcación/${fileName}`,
+            data: base64,
+            directory: 'EXTERNAL',
+            recursive: true
+          });
+          showToast('PDF guardado en Descargas/Marcación', false);
+          try {
+            await Share.share({
+              title: 'Reporte Semanal - Marcación',
+              text: 'Reporte semanal en PDF guardado',
+              url: savedExt.uri,
+              dialogTitle: 'Abrir o compartir PDF'
+            });
+          } catch (_) {}
+          return;
+        } catch (_) {
+          // Respaldo si Android restringe EXTERNAL directo
+        }
+      }
+
+      const savedCache = await Filesystem.writeFile({
+        path: fileName,
+        data: base64,
+        directory: 'CACHE'
+      });
       await Share.share({
         title: 'Reporte Semanal - Marcación',
-        text: 'Reporte de asistencia',
-        url: saved.uri,
-        dialogTitle: mode === 'download' ? 'Guardar reporte' : 'Imprimir o compartir reporte'
+        text: 'Reporte semanal en PDF',
+        url: savedCache.uri,
+        dialogTitle: mode === 'download' ? 'Guardar PDF' : 'Imprimir o compartir PDF'
       });
-      showToast('Reporte listo en el menú nativo', false);
+      showToast('PDF listo para guardar o compartir', false);
       return;
     } catch (err) {
       showToast(`Error nativo PDF: ${err.message}`, true);
     }
   }
 
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
   if (mode === 'download') {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    showToast('Reporte descargado', false);
-  } else {
-    const win = window.open(url, '_blank');
-    if (win) win.onload = () => win.print();
-    else window.print();
+    doc.save(fileName);
+    showToast('PDF descargado', false);
+    return;
   }
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+
+  const blob = doc.output('blob');
+  const file = new File([blob], fileName, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ title: 'Reporte Semanal - Marcación', files: [file] });
+      return;
+    } catch (_) {}
+  }
+
+  const url = URL.createObjectURL(blob);
+  const win = window.open(url, '_blank');
+  if (win) win.onload = () => win.print();
+  else doc.save(fileName);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 async function toggleCamera() {
@@ -349,7 +504,7 @@ function renderRecords() {
     const c = calcHours(r.inTime, r.outTime);
     return `
       <article class="record-card">
-        <div class="record-top"><strong>${r.empCode || 'EMP001'}</strong><span class="pill-date">${r.date || ''}</span></div>
+        <div class="record-top"><strong>${getEmployeeLabel(r.empCode)}</strong><span class="pill-date">${r.date || ''}</span></div>
         <div class="pills">
           <span class="pill pill-f1">F1 ${r.inTime || '--:--'}</span>
           <span class="pill pill-f4">F4 ${r.outTime || '--:--'}</span>
@@ -367,25 +522,37 @@ function renderRecords() {
 function renderWeeklyReport() {
   const box = document.getElementById('weeklyReportContainer');
   if (!box) return;
-  const empFilter = document.getElementById('reportEmployee')?.value || 'ALL';
-  const rows = records.filter((r) => empFilter === 'ALL' || r.empCode === empFilter);
-  if (!rows.length) {
+  const { groups } = buildWeeklyGroups();
+
+  if (!groups.length) {
     box.innerHTML = '<p class="muted">Sin registros para el reporte semanal.</p>';
     return;
   }
-  const totalH = rows.reduce((acc, r) => acc + calcHours(r.inTime, r.outTime).totalHours, 0);
-  const extraH = rows.reduce((acc, r) => acc + calcHours(r.inTime, r.outTime).extraHours, 0);
-  box.innerHTML = `
+
+  box.innerHTML = groups.map((g) => `
     <div class="record-card">
-      <div class="pills">
-        <span class="pill pill-f1">Total: ${formatHours(totalH)}</span>
-        <span class="pill pill-extra">Extras: ${formatHours(extraH)}</span>
+      <div class="card-header" style="margin-bottom:10px">
+        <h3 style="margin:0;font-size:16px">${g.label}</h3>
+        <div class="pills" style="margin-bottom:0">
+          <span class="pill pill-f1">Total: ${formatHours(g.totalH)}</span>
+          <span class="pill pill-extra">Extras: ${formatHours(g.extraH)}</span>
+        </div>
       </div>
       <table class="report-table">
-        <thead><tr><th>Fecha</th><th>EMP</th><th>F1</th><th>F4</th><th>Horas</th></tr></thead>
-        <tbody>${rows.slice().reverse().map((r) => `<tr><td>${r.date}</td><td>${r.empCode}</td><td>${r.inTime || '--:--'}</td><td>${r.outTime || '--:--'}</td><td>${formatHours(calcHours(r.inTime, r.outTime).totalHours)}</td></tr>`).join('')}</tbody>
+        <thead><tr><th>DÍA</th><th>F1</th><th>F4</th><th>HORAS</th></tr></thead>
+        <tbody>
+          ${g.dayRows.map((row) => `
+            <tr>
+              <td><strong>${row.label}</strong><div class="muted" style="font-size:11px">${row.date}</div></td>
+              <td>${row.inTime}</td>
+              <td>${row.outTime}</td>
+              <td><span class="pill ${row.isFree ? 'pill-f4' : 'pill-f1'}">${row.hoursText}</span></td>
+            </tr>
+          `).join('')}
+        </tbody>
       </table>
-    </div>`;
+    </div>
+  `).join('');
 }
 
 function renderEmployees() {
@@ -410,7 +577,7 @@ function renderAll() {
     const sel = document.getElementById(id);
     if (!sel) continue;
     const prev = sel.value || 'ALL';
-    sel.innerHTML = '<option value="ALL">Todos</option>' + codes.map((c) => `<option value="${c}">${c}</option>`).join('');
+    sel.innerHTML = '<option value="ALL">Todos</option>' + codes.map((c) => `<option value="${c}">${getEmployeeLabel(c)}</option>`).join('');
     sel.value = codes.includes(prev) ? prev : 'ALL';
   }
   const selAdmin = document.getElementById('adminRecordSelect');
@@ -524,6 +691,7 @@ function bindEvents() {
 
   document.getElementById('filterDate')?.addEventListener('change', renderRecords);
   document.getElementById('filterEmployee')?.addEventListener('change', renderRecords);
+  document.getElementById('reportWeekDate')?.addEventListener('change', renderWeeklyReport);
   document.getElementById('reportEmployee')?.addEventListener('change', renderWeeklyReport);
   document.getElementById('downloadPdfBtn')?.addEventListener('click', () => handlePdfAction('download'));
   document.getElementById('sharePrintPdfBtn')?.addEventListener('click', () => handlePdfAction('share'));
