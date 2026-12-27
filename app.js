@@ -1,5 +1,5 @@
 const SUPABASE_URL = 'https://vgyhkvtzytfluulartkq.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_ttJE3tgF67fuBlmBIwzA7Q_ROF8AD0o'; // Conserva tu anon key actual
+const SUPABASE_ANON_KEY = 'TU_ANON_KEY_AQUI'; // Conserva tu anon key actual
 const SYNC_ROOM_KEY = 'RegistroHoras-Prueba1';
 const JORNADA_BASE_HORAS = 6;
 
@@ -135,17 +135,42 @@ async function pullFromSupabase() {
 async function pushToSupabase() {
   const candidates = stateColumnName ? [stateColumnName] : ['state_json', 'payload', 'data', 'state'];
   const stateObj = { records, employees, auditLogs, schedule: activeSchedule };
-  let lastErr = null;
+  const updatedAt = new Date().toISOString();
+  let lastError = 'HTTP 400';
+
   for (const col of candidates) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/prueba1_state?on_conflict=room_key`, {
+    const payload = { room_key: SYNC_ROOM_KEY, [col]: stateObj, updated_at: updatedAt };
+
+    const postRes = await fetch(`${SUPABASE_URL}/rest/v1/prueba1_state?on_conflict=room_key`, {
       method: 'POST',
-      headers: { ...supabaseHeaders(), Prefer: 'resolution=merge-duplicates,return=representation' },
-      body: JSON.stringify([{ room_key: SYNC_ROOM_KEY, [col]: stateObj, updated_at: new Date().toISOString() }])
+      headers: { ...supabaseHeaders(), Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([payload])
     });
-    if (res.ok) { stateColumnName = col; return; }
-    lastErr = new Error(`HTTP ${res.status}`);
+    if (postRes.ok) {
+      stateColumnName = col;
+      return;
+    }
+
+    let postDetail = '';
+    try { postDetail = await postRes.text(); } catch (_) {}
+    if (postDetail) lastError = `HTTP ${postRes.status}`;
+
+    const patchRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/prueba1_state?room_key=eq.${encodeURIComponent(SYNC_ROOM_KEY)}`,
+      {
+        method: 'PATCH',
+        headers: { ...supabaseHeaders(), Prefer: 'return=minimal' },
+        body: JSON.stringify({ [col]: stateObj, updated_at: updatedAt })
+      }
+    );
+    if (patchRes.ok) {
+      stateColumnName = col;
+      return;
+    }
+    lastError = `HTTP ${patchRes.status}`;
   }
-  throw lastErr || new Error('HTTP 400');
+
+  throw new Error(lastError);
 }
 
 async function syncState({ pullFirst = false } = {}) {
@@ -318,7 +343,7 @@ function renderWeeklyReport() {
       </div>
       <table class="report-table">
         <thead><tr><th>Fecha</th><th>EMP</th><th>F1</th><th>F4</th><th>Horas</th></tr></thead>
-        <tbody>${rows.slice().reverse().map((r) => `<tr><td>${r.date}</td><td>${r.empCode}</td><td>${r.inTime || '--:--'}</td><td>${r.outTime || '--:--'}</td><td>${formatHours(calcHours(r.inTime, r.outTime).totalHours)}</td></tr>`).join('')}</tbody>
+        <tbody>${rows.slice().reverse().map((r) => `<tr><td>${r.date}</td><td>${r.empCode}</td><td>${r.inTime || '--:--'}</td><td>${r.outTime \vert{}\vert{} '--:--'}</td><td>${formatHours(calcHours(r.inTime, r.outTime).totalHours)}</td></tr>`).join('')}</tbody>
       </table>
     </div>`;
 }
@@ -404,185 +429,4 @@ function bindEvents() {
   document.getElementById('closeAdminDrawerBtn')?.addEventListener('click', () => setAdminDrawerOpen(false));
   document.getElementById('hideAdminDrawerBtn')?.addEventListener('click', () => setAdminDrawerOpen(false));
   document.getElementById('syncBtn')?.addEventListener('click', () => syncState({ pullFirst: false }));
-  document.getElementById('toggleCameraBtn')?.addEventListener('click', toggleCamera);
-
-  document.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const target = btn.dataset.target;
-      document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('is-active', b === btn));
-      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('is-active', p.dataset.tab === target));
-      if (target === 'pdf') renderWeeklyReport();
-    });
-  });
-
-  const punch = async (kind) => {
-    const empCode = (document.getElementById('quickEmpCode')?.value || '').trim();
-    if (!empCode) { showToast('Ingresa el código de empleado', true); return; }
-    const date = todayISO();
-    const now = new Date();
-    const hhmm = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
-    let rec = records.find((r) => r.date === date && r.empCode === empCode && !r.outTime);
-    if (kind === 'in' || !rec) {
-      rec = { id: `${Date.now()}`, empCode, date, inTime: hhmm, outTime: '' };
-      records.push(rec);
-    } else {
-      rec.outTime = hhmm;
-    }
-    auditLogs.unshift({ ts: now.toISOString(), action: kind, detail: `${kind.toUpperCase()} ${empCode} (${hhmm})` });
-    saveLocal();
-    renderAll();
-    await syncState({ pullFirst: false });
-  };
-
-  document.getElementById('punchInBtn')?.addEventListener('click', () => punch('in'));
-  document.getElementById('punchOutBtn')?.addEventListener('click', () => punch('out'));
-
-  document.getElementById('saveEmpBtn')?.addEventListener('click', async () => {
-    const name = document.getElementById('empName')?.value.trim();
-    const role = document.getElementById('empRole')?.value.trim();
-    const code = document.getElementById('empCodeInput')?.value.trim();
-    if (!name || !code) { showToast('Completa nombre y código', true); return; }
-    employees.push({ name, role, code });
-    saveLocal();
-    renderAll();
-    await syncState({ pullFirst: false });
-  });
-
-  document.getElementById('employeesContainer')?.addEventListener('click', async (e) => {
-    const btn = e.target.closest('.js-del-emp');
-    if (!btn) return;
-    employees.splice(Number(btn.dataset.i), 1);
-    saveLocal();
-    renderAll();
-    await syncState({ pullFirst: false });
-  });
-
-  document.getElementById('filterDate')?.addEventListener('change', renderRecords);
-  document.getElementById('filterEmployee')?.addEventListener('change', renderRecords);
-  document.getElementById('reportEmployee')?.addEventListener('change', renderWeeklyReport);
-  document.getElementById('downloadPdfBtn')?.addEventListener('click', () => handlePdfAction('download'));
-  document.getElementById('sharePrintPdfBtn')?.addEventListener('click', () => handlePdfAction('share'));
-
-  document.getElementById('exportJsonBtn')?.addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify({ records, employees, auditLogs, schedule: activeSchedule }, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `respaldo-marcacion-${todayISO()}.json`;
-    a.click();
-  });
-
-  document.getElementById('importJsonInput')?.addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const data = JSON.parse(await file.text());
-    if (Array.isArray(data.records)) records = data.records;
-    if (Array.isArray(data.employees)) employees = data.employees;
-    if (Array.isArray(data.auditLogs)) auditLogs = data.auditLogs;
-    if (data.schedule?.entryTime) activeSchedule = { ...activeSchedule, ...data.schedule };
-    saveLocal();
-    renderAll();
-    await syncState({ pullFirst: false });
-  });
-
-  document.getElementById('adminLoginBtn')?.addEventListener('click', async () => {
-    const u = document.getElementById('adminUserInput')?.value.trim() || '';
-    const p = document.getElementById('adminPassInput')?.value || '';
-    const msg = document.getElementById('adminLoginMsg');
-    try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/verify_admin_login`, {
-        method: 'POST', headers: supabaseHeaders(), body: JSON.stringify({ p_username: u, p_password: p })
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      if ((await res.json()) !== true) { if (msg) msg.textContent = 'Credenciales inválidas.'; return; }
-      adminSession = { logged: true, username: u, password: p };
-      updateAdminBadge();
-      setAdminDrawerOpen(false);
-      showToast(`Modo administrador activo (${u})`, false);
-    } catch (err) {
-      if (msg) msg.textContent = `Error: ${err.message}`;
-    }
-  });
-
-  document.getElementById('adminLogoutBtn')?.addEventListener('click', () => {
-    adminSession = { logged: false, username: '', password: '' };
-    updateAdminBadge();
-    setAdminDrawerOpen(false);
-  });
-
-  document.getElementById('adminSaveScheduleBtn')?.addEventListener('click', async () => {
-    if (!adminSession.logged) return;
-    activeSchedule = {
-      shiftName: document.getElementById('adminShiftName').value.trim() || 'Turno Base 6h',
-      entryTime: document.getElementById('adminEntryTime').value || '07:00',
-      exitTime: document.getElementById('adminExitTime').value || '13:00',
-      toleranceMinutes: Number(document.getElementById('adminToleranceMin').value) || 0,
-      clampEarlyEntry: !!document.getElementById('adminClampEarly').checked
-    };
-    await fetch(`${SUPABASE_URL}/rest/v1/rpc/save_admin_schedule`, {
-      method: 'POST',
-      headers: supabaseHeaders(),
-      body: JSON.stringify({
-        p_username: adminSession.username, p_password: adminSession.password,
-        p_room_key: SYNC_ROOM_KEY, p_shift_name: activeSchedule.shiftName,
-        p_entry_time: activeSchedule.entryTime, p_exit_time: activeSchedule.exitTime,
-        p_tolerance_minutes: activeSchedule.toleranceMinutes
-      })
-    });
-    saveLocal();
-    renderAll();
-    await syncState({ pullFirst: false });
-    setAdminDrawerOpen(false);
-  });
-
-  document.getElementById('adminApplyRecordEditBtn')?.addEventListener('click', async () => {
-    if (!adminSession.logged) return;
-    const id = document.getElementById('adminRecordSelect').value;
-    const reason = document.getElementById('adminEditReason').value.trim();
-    if (!reason) { showToast('Escribe el motivo del ajuste', true); return; }
-    const rec = records.find((r) => String(r.id) === String(id));
-    if (!rec) return;
-    rec.inTime = document.getElementById('adminEditInTime').value || rec.inTime;
-    rec.outTime = document.getElementById('adminEditOutTime').value || rec.outTime;
-    auditLogs.unshift({ ts: new Date().toISOString(), action: 'ADMIN_EDIT', detail: `${rec.empCode} (${reason})` });
-    saveLocal();
-    renderAll();
-    await syncState({ pullFirst: false });
-    setAdminDrawerOpen(false);
-  });
-
-  document.getElementById('recordsList')?.addEventListener('click', async (e) => {
-    const editBtn = e.target.closest('.js-edit-rec');
-    const delBtn = e.target.closest('.js-del-rec');
-    if (editBtn) {
-      if (!adminSession.logged) { setAdminDrawerOpen(true); showToast('Inicia sesión como admin', true); return; }
-      const rec = records.find((r) => String(r.id) === String(editBtn.dataset.id));
-      if (!rec) return;
-      setAdminDrawerOpen(true);
-      document.getElementById('adminRecordSelect').value = rec.id;
-      document.getElementById('adminEditInTime').value = rec.inTime || '';
-      document.getElementById('adminEditOutTime').value = rec.outTime || '';
-    }
-    if (delBtn) {
-      if (!adminSession.logged) { setAdminDrawerOpen(true); showToast('Inicia sesión como admin', true); return; }
-      records = records.filter((r) => String(r.id) !== String(delBtn.dataset.id));
-      saveLocal();
-      renderAll();
-      await syncState({ pullFirst: false });
-    }
-  });
-}
-
-document.addEventListener('DOMContentLoaded', async () => {
-  loadLocal();
-  const weekInput = document.getElementById('reportWeekDate');
-  if (weekInput && !weekInput.value) weekInput.value = todayISO();
-  bindEvents();
-  updateAdminBadge();
-  startClock();
-  renderAll();
-  try {
-    await syncState({ pullFirst: true });
-  } finally {
-    hideSplash();
-  }
-});
+  document
