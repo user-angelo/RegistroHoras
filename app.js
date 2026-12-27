@@ -13,6 +13,8 @@ let employees = [];
 let auditLogs = [];
 let cameraStream = null;
 let draftEmpPhoto = '';
+let syncTimer = null;
+let isSyncing = false;
 let adminSession = { logged: false, username: '', password: '' };
 let activeSchedule = {
   shiftName: 'Turno Base 6h',
@@ -189,6 +191,84 @@ async function syncState({ pullFirst = false } = {}) {
     }
     showToast(`Error al sincronizar: ${err.message}`, true);
   }
+}
+
+function scheduleSync(delayMs = 700) {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(async () => {
+    if (isSyncing) return;
+    isSyncing = true;
+    try {
+      await syncState({ pullFirst: false });
+    } finally {
+      isSyncing = false;
+    }
+  }, delayMs);
+}
+
+function fileToCompressedDataUrl(file, maxSize = 480, quality = 0.72) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width || 1, img.height || 1));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+async function capturePhotoFromCamera() {
+  let stream = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    });
+    const video = document.createElement('video');
+    video.srcObject = stream;
+    video.playsInline = true;
+    video.muted = true;
+    await video.play();
+    await new Promise((resolve) => {
+      if (video.readyState >= 2 && video.videoWidth > 0) return resolve();
+      video.onloadedmetadata = () => resolve();
+      setTimeout(resolve, 600);
+    });
+    const canvas = document.createElement('canvas');
+    const ratio = (video.videoHeight || 480) / (video.videoWidth || 640);
+    canvas.width = 480;
+    canvas.height = Math.round(480 * ratio);
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.72);
+  } finally {
+    stream?.getTracks().forEach((t) => t.stop());
+  }
+}
+
+function resetEmployeeForm() {
+  draftEmpPhoto = '';
+  const nameEl = document.getElementById('empName');
+  const roleEl = document.getElementById('empRole');
+  const codeEl = document.getElementById('empCodeInput');
+  const fileEl = document.getElementById('empPhotoInput');
+  const imgEl = document.getElementById('empPhotoPreview');
+  const phEl = document.getElementById('empPhotoPlaceholder');
+  if (nameEl) nameEl.value = '';
+  if (roleEl) roleEl.value = '';
+  if (codeEl) codeEl.value = '';
+  if (fileEl) fileEl.value = '';
+  if (imgEl) { imgEl.removeAttribute('src'); imgEl.classList.add('hidden'); }
+  phEl?.classList.remove('hidden');
 }
 
 function buildWeeklyGroups() {
@@ -447,8 +527,8 @@ function bindEvents() {
     });
   });
 
-  const punch = async (kind) => {
-    const empCode = (document.getElementById('quickEmpCode')?.value || '').trim();
+  const punch = (kind) => {
+    const empCode = (document.getElementById('quickEmpCode')?.value || '').trim().toUpperCase();
     if (!empCode) { showToast('Ingresa el código de empleado', true); return; }
     const date = todayISO();
     const now = new Date();
@@ -458,7 +538,8 @@ function bindEvents() {
     else rec.outTime = hhmm;
     auditLogs.unshift({ ts: now.toISOString(), action: kind, detail: `${kind.toUpperCase()} ${empCode} (${hhmm})` });
     saveLocal();
-    await syncState({ pullFirst: false });
+    renderAll();
+    scheduleSync(400);
   };
   document.getElementById('punchInBtn')?.addEventListener('click', () => punch('in'));
   document.getElementById('punchOutBtn')?.addEventListener('click', () => punch('out'));
@@ -487,52 +568,50 @@ function bindEvents() {
     const inp = document.getElementById('empCodeInput');
     if (inp) inp.value = `EMP${String(employees.length + 1).padStart(3, '0')}`;
   });
-  document.getElementById('empPhotoInput')?.addEventListener('change', (e) => {
+  document.getElementById('empPhotoInput')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      draftEmpPhoto = String(reader.result || '');
+    try {
+      draftEmpPhoto = await fileToCompressedDataUrl(file);
       const img = document.getElementById('empPhotoPreview');
       if (img) { img.src = draftEmpPhoto; img.classList.remove('hidden'); }
       document.getElementById('empPhotoPlaceholder')?.classList.add('hidden');
-    };
-    reader.readAsDataURL(file);
+      showToast('Foto cargada');
+    } catch (err) {
+      showToast(`No se pudo leer la imagen: ${err.message}`, true);
+    } finally {
+      e.target.value = '';
+    }
   });
   document.getElementById('empPhotoCameraBtn')?.addEventListener('click', async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
-      const video = document.createElement('video');
-      video.srcObject = stream; video.playsInline = true; await video.play();
-      const canvas = document.createElement('canvas');
-      canvas.width = 320; canvas.height = 240;
-      canvas.getContext('2d').drawImage(video, 0, 0, 320, 240);
-      stream.getTracks().forEach((t) => t.stop());
-      draftEmpPhoto = canvas.toDataURL('image/jpeg', 0.72);
+      draftEmpPhoto = await capturePhotoFromCamera();
       const img = document.getElementById('empPhotoPreview');
       if (img) { img.src = draftEmpPhoto; img.classList.remove('hidden'); }
       document.getElementById('empPhotoPlaceholder')?.classList.add('hidden');
+      showToast('Foto capturada');
     } catch (err) { showToast(`Cámara no disponible: ${err.message}`, true); }
   });
 
-  document.getElementById('saveEmpBtn')?.addEventListener('click', async () => {
+  document.getElementById('saveEmpBtn')?.addEventListener('click', () => {
     const name = document.getElementById('empName')?.value.trim();
     const role = document.getElementById('empRole')?.value.trim();
-    const code = document.getElementById('empCodeInput')?.value.trim();
+    const code = document.getElementById('empCodeInput')?.value.trim().toUpperCase();
     if (!name || !code) { showToast('Completa nombre y código', true); return; }
     employees.push({ name, role, code, photo: draftEmpPhoto });
-    draftEmpPhoto = '';
-    document.getElementById('empPhotoPreview')?.classList.add('hidden');
-    document.getElementById('empPhotoPlaceholder')?.classList.remove('hidden');
+    resetEmployeeForm();
     saveLocal();
-    await syncState({ pullFirst: false });
+    renderEmployees();
+    renderAll();
+    scheduleSync(400);
   });
-  document.getElementById('employeesContainer')?.addEventListener('click', async (e) => {
+  document.getElementById('employeesContainer')?.addEventListener('click', (e) => {
     const btn = e.target.closest('.js-del-emp');
     if (!btn) return;
     employees.splice(Number(btn.dataset.i), 1);
     saveLocal();
-    await syncState({ pullFirst: false });
+    renderEmployees();
+    scheduleSync(700);
   });
 
   document.getElementById('filterDate')?.addEventListener('change', renderRecords);
@@ -557,7 +636,8 @@ function bindEvents() {
     auditLogs = data.auditLogs || auditLogs;
     if (data.schedule?.entryTime) activeSchedule = { ...activeSchedule, ...data.schedule };
     saveLocal();
-    await syncState({ pullFirst: false });
+    renderAll();
+    scheduleSync(300);
   });
 
   document.getElementById('adminLoginBtn')?.addEventListener('click', async () => {
@@ -600,10 +680,11 @@ function bindEvents() {
       })
     });
     saveLocal();
-    await syncState({ pullFirst: false });
+    renderAll();
+    scheduleSync(300);
     setAdminDrawerOpen(false);
   });
-  document.getElementById('adminApplyRecordEditBtn')?.addEventListener('click', async () => {
+  document.getElementById('adminApplyRecordEditBtn')?.addEventListener('click', () => {
     if (!adminSession.logged) return;
     const id = document.getElementById('adminRecordSelect').value;
     const reason = document.getElementById('adminEditReason').value.trim();
@@ -614,10 +695,11 @@ function bindEvents() {
     rec.outTime = document.getElementById('adminEditOutTime').value || rec.outTime;
     auditLogs.unshift({ ts: new Date().toISOString(), action: 'ADMIN_EDIT_RECORD', detail: `${rec.empCode} (${reason})` });
     saveLocal();
-    await syncState({ pullFirst: false });
+    renderAll();
+    scheduleSync(300);
     setAdminDrawerOpen(false);
   });
-  document.getElementById('recordsList')?.addEventListener('click', async (e) => {
+  document.getElementById('recordsList')?.addEventListener('click', (e) => {
     const editBtn = e.target.closest('.js-edit-rec');
     const delBtn = e.target.closest('.js-del-rec');
     if (editBtn) {
@@ -633,7 +715,8 @@ function bindEvents() {
       if (!adminSession.logged) { setAdminDrawerOpen(true); showToast('Inicia sesión como admin', true); return; }
       records = records.filter((r) => String(r.id) !== String(delBtn.dataset.id));
       saveLocal();
-      await syncState({ pullFirst: false });
+      renderRecords();
+      scheduleSync(700);
     }
   });
 }
