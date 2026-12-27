@@ -139,6 +139,10 @@
             Opcional: activa la cámara si deseas registrar foto.
           </div>
           <button id="toggleCameraBtn" type="button" class="btn-primary" style="width:100%">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+              <circle cx="12" cy="13" r="4"/>
+            </svg>
             Habilitar cámara
           </button>
         </div>
@@ -155,16 +159,51 @@
 
     <section id="tab-empleados" class="tab-panel" data-tab="empleados">
       <div class="card">
-        <div class="card-header"><h2>Registrar Empleado</h2></div>
+        <div class="card-header">
+          <h2>Registrar Empleado</h2>
+          <button id="autoGenCodeBtn" type="button" class="btn-secondary">Autogenerar código</button>
+        </div>
         <div class="form-grid">
           <label class="field"><span>Nombre completo</span><input id="empName" type="text" placeholder="Ej: Juan Pérez" /></label>
           <label class="field"><span>Cargo</span><input id="empRole" type="text" placeholder="Ej: Operario" /></label>
           <label class="field field-full"><span>Código único</span><input id="empCodeInput" type="text" placeholder="Ej: EMP001" /></label>
         </div>
-        <div class="actions-row">
-          <button id="saveEmpBtn" type="button" class="btn-primary">Guardar Empleado</button>
+
+        <div class="camera-box">
+          <div class="camera-title">Foto del trabajador (subir archivo o cámara)</div>
+          <img id="empPhotoPreview" class="photo-preview hidden" alt="Vista previa empleado" />
+          <div id="empPhotoPlaceholder" class="camera-placeholder">
+            Sube una imagen o captura con la cámara.
+          </div>
+          <div class="actions-row actions-split" style="margin-top:0">
+            <label class="btn-secondary btn-file">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/>
+                <path d="m21 15-5-5L5 21"/>
+              </svg>
+              Subir archivo
+              <input id="empPhotoInput" type="file" accept="image/*" class="hidden" />
+            </label>
+            <button id="empPhotoCameraBtn" type="button" class="btn-primary">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg>
+              Abrir cámara
+            </button>
+          </div>
         </div>
-        <h3 class="sub-title">Lista de Empleados</h3>
+
+        <div class="actions-row">
+          <button id="saveEmpBtn" type="button" class="btn-success" style="width:100%">Guardar Empleado</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Lista de Empleados</h2>
+          <span id="empCountBadge" class="pill">0</span>
+        </div>
         <div id="employeesContainer" class="records-list"></div>
       </div>
     </section>
@@ -190,7 +229,7 @@
           <label class="field"><span>Fecha de la semana</span><input id="reportWeekDate" type="date" /></label>
           <label class="field"><span>Empleado</span><select id="reportEmployee"><option value="ALL">Todos</option></select></label>
         </div>
-        <div class="actions-row">
+        <div class="actions-row actions-split">
           <button id="downloadPdfBtn" type="button" class="btn-success">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -216,14 +255,28 @@
     <section id="tab-actividad" class="tab-panel" data-tab="actividad">
       <div class="card">
         <div class="card-header"><h2>Respaldo Anti-pérdida</h2></div>
-        <div class="actions-row">
-          <button id="exportJsonBtn" type="button" class="btn-primary">Exportar JSON</button>
-          <label class="btn-secondary" style="cursor:pointer">
+        <div class="actions-row actions-split">
+          <button id="exportJsonBtn" type="button" class="btn-primary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>
+            </svg>
+            Exportar JSON
+          </button>
+          <label class="btn-secondary btn-file">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/>
+            </svg>
             Restaurar JSON
             <input id="importJsonInput" type="file" accept="application/json" class="hidden" />
           </label>
         </div>
-        <h3 class="sub-title">Auditoría de Actividad</h3>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Auditoría de Actividad</h2>
+          <span id="auditCountBadge" class="pill">0</span>
+        </div>
         <div id="auditList" class="records-list"></div>
       </div>
     </section>
