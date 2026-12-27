@@ -29,7 +29,6 @@ body {
 
 .hidden { display: none !important; }
 
-/* Animación de apertura (Splash Screen) */
 .splash-screen {
   position: fixed;
   inset: 0;
@@ -193,6 +192,7 @@ button:active { transform: scale(0.97); }
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 12px;
+  flex-wrap: wrap;
 }
 
 .card-header h2 { margin: 0; font-size: 18px; }
@@ -275,7 +275,7 @@ input, select {
   border-radius: 14px;
   padding: 14px;
 }
-.record-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.record-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; flex-wrap: wrap; }
 .pill-date { background: #1e293b; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
 .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .pill { padding: 4px 9px; border-radius: 8px; font-size: 12px; font-weight: 600; background: #1e293b; }
@@ -284,9 +284,9 @@ input, select {
 .pill-extra { background: var(--extra-bg); color: var(--extra-text); }
 .record-actions { display: flex; gap: 8px; }
 
-.report-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+.report-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
 .report-table th, .report-table td {
-  padding: 9px 8px;
+  padding: 10px 8px;
   border-bottom: 1px solid var(--border);
   text-align: left;
 }
