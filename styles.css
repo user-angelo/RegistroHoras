@@ -16,6 +16,9 @@
   --extra-bg: #2a1d47;
   --extra-text: #c4b5fd;
 }
+#downloadPdfBtn, #sharePrintPdfBtn {
+  flex: 1 1 180px;
+}
 
 * { box-sizing: border-box; }
 
